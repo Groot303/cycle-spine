@@ -217,7 +217,7 @@ class CNResearch:
             cycles=[dict(r) for r in db.execute(
                 'SELECT * FROM cn_cycle_overrides WHERE (start_date IS NULL OR start_date<=?) AND (end_date IS NULL OR end_date>=?)', (date,first))]
         report=self.report(requested)
-        if daily and report['status']=='unavailable' and daily[-1]['trade_date']==date and daily[-1].get('market_context',{}).get('historical_backfill'):
+        if daily and report['status']=='unavailable' and daily[-1]['trade_date']==date:
             report=self.report(date)
         return dict(daily=daily,frames=frames,roles=roles,memory=memory,journals=journals,cycles=cycles,
                     dates=dates,status=report['status'],error=report.get('collection_error'))

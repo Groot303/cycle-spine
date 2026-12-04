@@ -26,6 +26,15 @@
     const themes=[...new Set(days.flatMap(d=>Object.keys(d.top_themes_counts)))];
     const volumeMax=Math.max(1,...days.map(d=>d.market_volume_trillion||0));
     const tideMax=Math.max(1,...days.map(d=>Object.values(d.top_themes_counts).reduce((a,b)=>a+b,0)));
+    const labels=[];
+    function chartLabel(left,top,value,targetDate,tooltip=value) {
+      const label=String(value||'');
+      const clipped=[...label].slice(0,18).join('');
+      const width=[...clipped].reduce((sum,char)=>sum+(/[^\x00-\x7F]/.test(char)?12:8),12);
+      return '<g class="cockpit-chart-label" data-chart-date="'+esc(targetDate)+'"><title>'+esc(tooltip)+'</title>'+
+        '<rect x="'+left+'" y="'+top+'" width="'+width+'" height="18" rx="4"/>'+
+        '<text x="'+(left+6)+'" y="'+(top+13)+'">'+esc(clipped)+'</text></g>';
+    }
     const boxes=cycles.map((c,i)=>{
       const start=dates.findIndex(d=>d>=c.start_date);
       let end=dates.findIndex(d=>d>c.end_date);
@@ -40,11 +49,16 @@
       }
       const color=colors[i%colors.length], y=9+Math.min(5,depth)*22;
       const points=(c.points||[]).filter(p=>dates.includes(p.date));
+      labels.push(chartLabel(x(start)-20,y+2,c.name||c.theme||c.cycle_id,dates[start]));
+      for(const node of c.node_stocks||[]){
+        if(dates.includes(node.date))labels.push(chartLabel(x(dates.indexOf(node.date))-8,boardY(3)-22,'★',node.date,'★ '+(node.name||node.symbol||'节点')));
+      }
       return '<rect x="'+(x(start)-24)+'" y="'+y+'" width="'+((end-start)*step-5)+'" height="'+(182-y)+'" fill="none" stroke="'+color+'" stroke-dasharray="5 4"/>'+
-        '<text x="'+(x(start)-20)+'" y="'+(y+14)+'">'+esc(c.name||c.theme||c.cycle_id)+'</text>'+
-        '<polyline fill="none" stroke="'+color+'" stroke-width="2" points="'+points.map(p=>x(dates.indexOf(p.date))+','+boardY(p.board)).join(' ')+'"/>'+
-        (c.node_stocks||[]).filter(p=>dates.includes(p.date)).map(p=>'<text x="'+x(dates.indexOf(p.date))+'" y="'+(boardY(3)-8)+'" fill="'+color+'"><title>'+plain(p.name||p.symbol)+'</title>★</text>').join('');
+        '<polyline fill="none" stroke="'+color+'" stroke-width="2" points="'+points.map(p=>x(dates.indexOf(p.date))+','+boardY(p.board)).join(' ')+'"/>';
     }).join('');
+    const hitAreas=days.map((d,i)=>'<g class="cockpit-date-column" role="button" tabindex="0" aria-label="'+d.date+
+      '" data-cockpit-date="'+d.date+'"'+(d.date===data.date?' aria-current="date"':'')+'><title>'+d.date+' '+plain(d.phase)+
+      '</title><rect x="'+(x(i)-28)+'" y="6" width="56" height="346" fill="transparent"/></g>').join('');
     const columns=days.map((d,i)=>{
       let tide=257;
       const bars=Object.entries(d.top_themes_counts).map(([t,n])=>{
@@ -52,14 +66,13 @@
         return '<rect x="'+(x(i)-14)+'" y="'+tide+'" width="28" height="'+h+'" fill="'+colors[themes.indexOf(t)%colors.length]+'"><title>'+esc(t)+' '+n+'</title></rect>';
       }).join('');
       const volume=44*(d.market_volume_trillion||0)/volumeMax;
-      return bars+'<rect x="'+(x(i)-14)+'" y="'+(311-volume)+'" width="28" height="'+volume+'" fill="#6581a5"/>'+
+      return '<g data-chart-date="'+d.date+'">'+bars+'<rect x="'+(x(i)-14)+'" y="'+(311-volume)+'" width="28" height="'+volume+'" fill="#6581a5"/>'+
         '<rect x="'+(x(i)-24)+'" y="319" width="48" height="9" rx="3" fill="'+phaseColors[d.phase]+'"/>'+
-        '<g role="button" tabindex="0" aria-label="'+d.date+'" data-cockpit-date="'+d.date+'"><title>'+d.date+' '+plain(d.phase)+'</title><rect x="'+(x(i)-25)+'" y="6" width="50" height="342" fill="transparent"/>'+
         '<text text-anchor="middle" x="'+x(i)+'" y="347">'+d.date.slice(5)+'</text></g>';
     }).join('');
-    return '<div class="cockpit-scroll"><svg class="cockpit-panorama" style="width:'+width+'px" viewBox="0 0 '+width+' 355" aria-label="22日周期、题材潮汐与成交额">'+
-      '<line x1="13" x2="'+(width-10)+'" y1="'+boardY(7)+'" y2="'+boardY(7)+'" stroke="#ba7e30" stroke-dasharray="3 5"/><text x="'+(width-32)+'" y="'+(boardY(7)-4)+'">7B</text>'+
-      boxes+columns+'</svg></div><p class="cockpit-legend">'+themes.map((t,i)=>'<span style="color:'+colors[i%colors.length]+'">● '+esc(t)+'</span>').join(' ')+'</p>'+
+    return '<div class="cockpit-scroll cockpit-panorama-scroll"><svg class="cockpit-panorama" style="width:'+width+'px" viewBox="0 0 '+width+' 355" aria-label="22日周期、题材潮汐与成交额">'+
+      hitAreas+'<g pointer-events="none"><line x1="13" x2="'+(width-10)+'" y1="'+boardY(7)+'" y2="'+boardY(7)+'" stroke="#ba7e30" stroke-dasharray="3 5"/><text x="'+(width-32)+'" y="'+(boardY(7)-4)+'">7B</text>'+
+      boxes+'</g>'+columns+labels.join('')+'</svg></div><p class="cockpit-legend">'+themes.map((t,i)=>'<span style="color:'+colors[i%colors.length]+'">● '+esc(t)+'</span>').join(' ')+'</p>'+
       '<label>复盘日 <select id="cockpit-date"><option value="">最新交易日</option>'+options(data.available_dates,date)+'</select></label>'+
       (unlocked?'<details data-persist="cycle-editor"><summary>周期标定</summary>'+button('data-cycle','new','新增周期')+
        cycles.map(c=>'<p>'+esc(c.name||c.cycle_id)+' · '+esc(c.cycle_id)+' '+button('data-cycle',c.cycle_id,'修正')+'</p>').join('')+'</details>':'');
@@ -67,19 +80,30 @@
 
   function tracks({available,reason,tracks:series}) {
     if(!available)return empty(reason);
-    const tx=time=>{const [h,m,s]=time.split(':').map(Number);return 50+(h*60+m+s/60-570)*2.55;};
+    const minute=time=>{const [h,m,s]=time.split(':').map(Number);return h*60+m+s/60;};
+    const tx=time=>50+(minute(time)-570)*2.55;
     const max=Math.max(1,...series.flatMap(s=>s.points.map(p=>Math.abs(p.value))));
     const y=v=>91-60*v/max;
+    const ranges=[];
+    const times=[...new Set(series.flatMap(s=>s.points.map(p=>p.time)))].sort();
+    for(const time of times){
+      const latest=ranges.at(-1);
+      if(latest && minute(time)-minute(latest.end)<=3)latest.end=time;
+      else ranges.push({start:time,end:time});
+    }
     return '<div class="cockpit-scroll"><svg class="cockpit-wide" viewBox="0 0 940 170" aria-label="各题材净封板数">'+
+      ranges.map(({start,end})=>'<rect class="cockpit-track-window" x="'+tx(start)+'" y="24" width="'+
+        Math.max(2,tx(end)-tx(start))+'" height="121"><title>已采集 '+start+'–'+end+'</title></rect>').join('')+
       ['09:30','10:30','11:30','13:00','14:00','15:00'].map(t=>'<text x="'+tx(t+':00')+'" y="161">'+t+'</text>').join('')+
       '<line x1="50" x2="892" y1="91" y2="91" stroke="#8495a8"/>'+series.map((s,i)=>{
         const color=colors[i];
         return s.points.map((p,j)=>{
           const last=s.points[j-1];
-          return (last && tx(p.time)-tx(last.time)<10?'<line x1="'+tx(last.time)+'" x2="'+tx(p.time)+'" y1="'+y(last.value)+'" y2="'+y(p.value)+'" stroke="'+color+'" stroke-width="2"/>':'')+
+          return (last && minute(p.time)-minute(last.time)<=3?'<line x1="'+tx(last.time)+'" x2="'+tx(p.time)+'" y1="'+y(last.value)+'" y2="'+y(p.value)+'" stroke="'+color+'" stroke-width="2"/>':'')+
             '<circle cx="'+tx(p.time)+'" cy="'+y(p.value)+'" r="'+(p.inflection?4:2)+'" fill="'+color+'"><title>'+esc(s.theme)+' '+esc(p.time)+' '+p.value+'</title></circle>';
         }).join('');
-      }).join('')+'</svg></div><p class="cockpit-legend">'+series.map((s,i)=>'<span style="color:'+colors[i]+'">● '+esc(s.theme)+'</span>').join(' ')+'</p>';
+      }).join('')+'</svg></div><p class="cockpit-legend">'+series.map((s,i)=>'<span style="color:'+colors[i]+'">● '+esc(s.theme)+'</span>').join(' ')+'</p>'+
+      '<p class="cockpit-track-note">底色为已采集时段 · 最新采样 '+esc(times.at(-1))+'</p>';
   }
 
   function sectorPanel() {
@@ -106,8 +130,7 @@
   }
 
   function microPanel(micro) {
-    return '<div class="cockpit-grid"><div><h3>炸板 · 前 1 分钟至后 3 分钟同步</h3>'+
-      (micro.shatter_sync_events.map(e=>{
+    const events=micro.shatter_sync_events.map(e=>{
         const series=Object.values(e.mini_series);
         const color=['#d74e64','#557cd4'];
         const all=series.flat(), lo=Math.min(...all.map(p=>p.pct)), hi=Math.max(...all.map(p=>p.pct));
@@ -116,7 +139,12 @@
           series.map((points,i)=>'<polyline fill="none" stroke="'+color[i]+'" stroke-width="2" points="'+points.map(p=>x(p.time)+','+(65-55*(p.pct-lo)/Math.max(1,hi-lo))).join(' ')+'"/>').join('')+'</svg>':'';
         return '<article class="cockpit-card">'+esc(e.name)+' → '+esc(e.response_name)+' · '+(e.delta_seconds>0?'+':'')+e.delta_seconds+'s · '+
           ({cross_surge:'跨板块响应',same_catchup:'同板块补位',negative_follow:'同步走弱'}[e.relation_type])+'<p>'+ (e.timing_basis==='observed_transition'?'按采样观察时刻对齐':'按来源炸板时刻对齐')+'</p>'+lines+'</article>';
-      }).join('')||empty('暂无已核验同步事件'))+'</div><div><h3>封板后 5 分钟带动性</h3>'+
+      });
+    const remaining=events.slice(4);
+    return '<div class="cockpit-grid"><div><h3>炸板 · 前 1 分钟至后 3 分钟同步</h3><div class="cockpit-sync-events">'+
+      (events.slice(0,4).join('')||empty('暂无已核验同步事件'))+
+      (remaining.length?'<details data-persist="sync-events"><summary>展开其余 '+remaining.length+' 条</summary>'+remaining.join('')+'</details>':'')+
+      '</div></div><div><h3>封板后 5 分钟带动性</h3>'+
       (micro.drive_rankings.map(r=>'<article class="cockpit-card"><strong>'+esc(r.name)+'</strong><p>'+
        (r.responses.map(p=>esc(p.name)+' +'+p.delta_seconds+'s').join(' · ')|| (micro.minute_evidence?'未观察到快速响应':'分钟证据不足'))+
        ' · 15分钟其余已观测 '+r.agg_more_count+' 只</p></article>').join('')||empty('暂无可对齐的核心封板'))+'</div></div>';
@@ -132,7 +160,7 @@
       '<button '+(unlocked?'':'disabled')+'>保存复盘</button></form>';
   }
 
-  function render() {
+  function render({revealDate=false}={}) {
     root.querySelector('[data-auth]').textContent=unlocked?'✎ 人工标定已解锁':'🔒 只读模式 / 解锁人工标定';
     if(!data?.environment){content.innerHTML=empty(data?.error||'等待工作台快照');return;}
     const open=[...content.querySelectorAll('details[open][data-persist]')].map(el=>el.dataset.persist);
@@ -152,28 +180,43 @@
       module(6,'六项共振与次日复盘计划',decision(data.decision_cockpit));
     content.querySelectorAll('[data-persist]').forEach(el=>{el.open=open.includes(el.dataset.persist);});
     content.querySelectorAll('.cockpit-scroll').forEach((el,i)=>{el.scrollLeft=scrolls[i]||0;});
+    const selected=content.querySelector('[aria-current="date"][data-cockpit-date]');
+    if(revealDate&&selected){
+      const viewport=selected.closest('.cockpit-panorama-scroll');
+      const visible=viewport.getBoundingClientRect(), column=selected.getBoundingClientRect();
+      if(column.left<visible.left || column.right>visible.right){
+        viewport.scrollLeft+=column.left-visible.left-(viewport.clientWidth-column.width)/2;
+      }
+    }
   }
 
-  async function load(force=false) {
+  async function load(force=false, selectionChanged=false) {
     if(!active() || document.hidden || (busy&&!force))return;
     const version=++serial;
     busy=true;
     try {
       const next=await window.ChanData.getJSON('/api/cn/cockpit?days=22'+(date?'&date='+encodeURIComponent(date):''));
       if(version!==serial || !active())return;
-      if(next.status==='unavailable'&&data)throw Error(next.error);
+      if(next.status==='unavailable'){
+        if(!data?.environment){data=next;render();}
+        throw Error(next.error||next.detail||'当前没有可用的复盘快照。');
+      }
+      const revealDate=selectionChanged || next.date!==data?.date;
       const changed=next.observed_at!==data?.observed_at || next.date!==data?.date || force;
       data=next;
       status.textContent=[next.date,({stale:'快照滞后',partial:'来源部分缺失',historical:'历史快照',current:'盘中快照',closed:'收盘快照'}[next.status]),next.collection_error, ['error','stale'].includes(next.sources?.market_context?.status)?'量能与指数来源暂不可用':null, next.sources?.active_movers?.status==='error'?'强势股来源暂不可用':null].filter(Boolean).join(' · ');
-      if(changed && (force || !root.querySelector('#cockpit-journal :focus')))render();
+      if(changed && (force || !root.querySelector('#cockpit-journal :focus')))render({revealDate});
     } catch(err) {
-      if(version===serial&&active())status.textContent=err.message+(data?' · 保留上次快照 '+data.date:'');
+      if(version===serial&&active())status.textContent=(err.message||'读取工作台快照失败。')+(data?.environment?' · 保留上次快照 '+data.date:'');
     } finally {if(version===serial)busy=false;}
   }
 
   async function write(path, payload) {
     const response=await fetch('/api/cn/'+path,{method:'POST',headers:{'Content-Type':'application/json','x-api-token':token},body:JSON.stringify(payload)});
-    if(!response.ok)throw Error((await response.json()).detail||'保存失败');
+    if(!response.ok){
+      const result=await response.json().catch(()=>null);
+      throw Error(typeof result?.detail==='string'&&result.detail ? result.detail : '保存失败（HTTP '+response.status+'）');
+    }
   }
 
   function show(title,body,kind) {
@@ -182,13 +225,13 @@
   }
 
   root.addEventListener('click',ev=>{
-    const target=ev.target.closest('button,[data-cockpit-date]');
+    const target=ev.target.closest('button,[data-cockpit-date],[data-chart-date]');
     if(!target)return;
     const a=target.dataset;
     if('close' in a)dialog.close();
     if('retry' in a)load(true);
     if('auth' in a)show('解锁人工标定','<label>写权限口令<input name="token" type="password" autocomplete="off"></label>','auth');
-    if(a.cockpitDate){date=a.cockpitDate;load(true);}
+    if(a.cockpitDate||a.chartDate){date=a.cockpitDate||a.chartDate;load(true,true);}
     if(a.sector){theme=a.sector;render();content.querySelectorAll('[data-sector]').forEach(el=>{if(el.dataset.sector===theme)el.focus();});}
     if(a.cycle && unlocked){
       const c=data.month_panorama.cycles.find(item=>item.cycle_id===a.cycle)||{};
@@ -196,7 +239,7 @@
                     ['start_date','起始日'],['end_date','结束日'],['anchor_symbol','锚定标的代码'],
                     ['node_date','节点日'],['node_type','节点类型'],['note','备注']];
       show('周期标定',fields.map(([key,label])=>'<label>'+label+'<input name="'+key+'" type="'+
-        (key.endsWith('_date')?'date':'text')+'" value="'+esc(c[key])+'" '+(key==='cycle_id'&&c.cycle_id?'readonly':'')+'></label>').join(''),'cycle');
+        (key.endsWith('_date')?'date':'text')+'" value="'+esc(c[key])+'" '+(key==='cycle_id'&&c.cycle_id?'readonly':'')+'></label>').join('')+(c.updated_at?'<label><input type="checkbox" name="delete"> 删除周期标定</label>':''),'cycle');
     }
     if(a.editStock || a.promote) {
       if(!unlocked){show('解锁人工标定','<label>写权限口令<input name="token" type="password" autocomplete="off"></label>','auth');return;}
@@ -212,10 +255,10 @@
     }
   });
   root.addEventListener('keydown',ev=>{
-    if(ev.target.dataset.cockpitDate && ['Enter',' '].includes(ev.key)){ev.preventDefault();date=ev.target.dataset.cockpitDate;load(true);}
+    if(ev.target.dataset.cockpitDate && ['Enter',' '].includes(ev.key)){ev.preventDefault();date=ev.target.dataset.cockpitDate;load(true,true);}
   });
   root.addEventListener('change',ev=>{
-    if(ev.target.id==='cockpit-date'){date=ev.target.value;load(true);}
+    if(ev.target.id==='cockpit-date'){date=ev.target.value;load(true,true);}
   });
   root.addEventListener('submit',async ev=>{
     ev.preventDefault();
@@ -230,7 +273,7 @@
         token=fields.token;unlocked=true;dialog.close();render();
       } else if(form.dataset.kind==='cycle'){
         const values=Object.fromEntries(Object.entries(fields).map(([key,value])=>[key,value||null]));
-        await write('overrides/cycle',values);
+        await write('overrides/cycle',fields.delete==='on'?{cycle_id:fields.cycle_id,delete:true}:values);
         dialog.close();await load(true);
       } else if(form.dataset.kind==='role'){
         await write('overrides/role',{...fields,trade_date:data.date,role:fields.role==='随算法'?null:fields.role,

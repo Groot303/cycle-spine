@@ -137,7 +137,7 @@
     }catch(error){if(version===serial && active()){const status=document.getElementById('cn-status');status.dataset.state='stale';status.textContent=error.message+(data?' 下方保留上次快照：'+time(data.observed_at):' 暂无行情，不使用示例填充。');}}
     finally{busy=false;if((version!==serial || requestedDate!==date) && active())queueMicrotask(load);}
   }
-  window.addEventListener('chan-market',()=>{serial++;document.querySelector('.cn-bottom').hidden=!active();if(!active()){if(dialog.open)dialog.close();}else queueMicrotask(load);});
+  window.addEventListener('chan-market',()=>{serial++;if(!active()){if(dialog.open)dialog.close();}else queueMicrotask(load);});
   window.addEventListener('chan-view',e=>{if(e.detail?.view==='research')queueMicrotask(load);});
   let interval;
   function schedule(){
@@ -151,5 +151,5 @@
   root.parentElement.addEventListener('toggle',schedule);
   document.addEventListener('visibilitychange',schedule);
   window.addEventListener('online',load);
-  document.querySelector('.cn-bottom').hidden=!active();if(active())load();
+  if(active())load();
 }());

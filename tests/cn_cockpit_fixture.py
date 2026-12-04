@@ -23,6 +23,8 @@ def seed(store, target):
         for j in range(count):
             r = raw_stock(str(300100+j),'测试梯队'+str(j+1),3 if j==0 and height>3 else 1)
             r.update(fbt=[93010,100110,133110][j%3],amount=10000000*(count-j))
+            if i==21 and j in (4,7,10,13):
+                r['fbt']=100100+j
             up.append(r)
         side=raw_stock('600110','测试分支',1)
         side['fbt']=100035
@@ -54,13 +56,26 @@ def seed(store, target):
             if i==21:
                 b=next(r for r in snapshot['pools']['broken'] if r['code']=='600698')
                 snapshot['pools']['broken'][0]={**b,'boards':3}
-                for minute in range(4):
-                    timestamp=now.replace(hour=10,minute=minute,second=0).isoformat()
+                morning=now.replace(hour=9,minute=35)
+                afternoon=now.replace(hour=13,minute=0)
+                samples=[morning+timedelta(minutes=n) for n in range(116)]
+                samples += [afternoon+timedelta(minutes=n) for n in range(91)]
+                for sampled_at in samples:
+                    timestamp=sampled_at.isoformat()
+                    sample_time=sampled_at.strftime('%H:%M:%S')
                     frame={**snapshot,'observed_at':timestamp,'pools':{**snapshot['pools']}}
-                    frame['active_movers']=[{**mover,'change_pct':5.1 if minute==0 else 8.9}]
-                    if minute==0:
-                        frame['pools']['broken']=[r for r in frame['pools']['broken'] if r['code']!='600698']
-                        frame['pools']['up']=[*frame['pools']['up'],{**b,'state':'sealed','boards':3}]
+                    frame['active_movers']=[{**mover,'change_pct':5.1 if sample_time<'10:01:00' else 8.9}]
+                    frame['pools']['up']=[r for r in snapshot['pools']['up'] if r['first_seal']<=sample_time]
+                    frame['pools']['broken']=[]
+                    if '09:45:00'<=sample_time<'10:01:00':
+                        frame['pools']['up'].append({**b,'state':'sealed','boards':3})
+                    elif sample_time>='10:01:00':
+                        frame['pools']['broken'].append({**b,'boards':3})
+                    # Temporary weakness in a second theme makes intra-session divergence visible.
+                    if '13:20:00'<=sample_time<'14:05:00':
+                        side_stock=next(r for r in frame['pools']['up'] if r['code']=='600110')
+                        frame['pools']['up'].remove(side_stock)
+                        frame['pools']['broken'].append({**side_stock,'state':'broken','break_time':'13:20:00'})
                     db.execute('INSERT INTO snapshots(date,observed_at,payload) VALUES(?,?,?)',(day.isoformat(),timestamp,dump(frame)))
                 db.execute('INSERT INTO snapshots(date,observed_at,payload) VALUES(?,?,?)',(day.isoformat(),now.isoformat(),dump(snapshot)))
         previous=up
