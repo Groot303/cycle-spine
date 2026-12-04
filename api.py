@@ -448,7 +448,7 @@ app.include_router(strategy_router(_strategy_v1, variants={'v1':_strategy_v1,'v2
 from cn_research import CNResearch
 from cn_routes import research_router
 _cn_research=CNResearch(DATA_DIR / "research" / "cn.sqlite3")
-app.include_router(research_router(_cn_research))
+app.include_router(research_router(_cn_research, _get_api_token))
 
 
 # static: images and interactive chart data

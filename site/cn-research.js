@@ -119,7 +119,7 @@
   dialog.addEventListener('close',()=>{document.body.style.overflow=overflowBefore;const target=focusBefore?.isConnected?focusBefore:root.querySelector('[data-cn-stock="'+focusBefore?.dataset.cnStock+'"]');target?.focus();});
   document.addEventListener('click',event=>{
     if(!active())return;
-    const nav=event.target.closest('[data-cn-tab]');if(nav){tab=nav.dataset.cnTab;theme=null;renderContent();window.scrollTo({top:0,behavior:'instant'});return;}
+    const nav=event.target.closest('[data-cn-tab]');if(nav){root.parentElement.open=true;tab=nav.dataset.cnTab;queueMicrotask(load);theme=null;renderContent();root.scrollIntoView({block:'start',behavior:'instant'});return;}
     const star=event.target.closest('[data-cn-watch]');if(star){const code=star.dataset.cnWatch;watch=watch.includes(code)?watch.filter(c=>c!==code):watch.concat(code);try{localStorage.setItem('cn.research.watch.v1',JSON.stringify(watch));}catch(_){}renderContent();if(dialog.open){const button=body.querySelector('[data-cn-watch]');button.setAttribute('aria-pressed',watch.includes(code));button.setAttribute('aria-label',(watch.includes(code)?'取消关注':'关注')+' '+code);button.textContent=watch.includes(code)?'★':'☆';}return;}
     const stockButton=event.target.closest('[data-cn-stock]');if(stockButton){detail(stockButton.dataset.cnStock,stockButton);return;}
     const group=event.target.closest('[data-cn-theme]');if(group){theme=group.dataset.cnTheme;renderContent();return;}
@@ -127,7 +127,7 @@
     if(event.target.closest('#cn-theme-back')){theme=null;renderContent();}
   });
   async function load(){
-    if(!active() || document.hidden || busy)return;
+    if(!active() || !root.parentElement.open || document.hidden || busy)return;
     busy=true;const version=++serial,requestedDate=date;
     if(!document.getElementById('cn-content'))shell();
     try{
@@ -139,7 +139,17 @@
   }
   window.addEventListener('chan-market',()=>{serial++;document.querySelector('.cn-bottom').hidden=!active();if(!active()){if(dialog.open)dialog.close();}else queueMicrotask(load);});
   window.addEventListener('chan-view',e=>{if(e.detail?.view==='research')queueMicrotask(load);});
-  document.addEventListener('visibilitychange',load);setInterval(load,30000);
+  let interval;
+  function schedule(){
+    clearInterval(interval);
+    if(active()&&root.parentElement.open&&!document.hidden){
+      load();
+      interval=setInterval(load,30000);
+    }
+  }
+  window.addEventListener('chan-market',schedule);
+  root.parentElement.addEventListener('toggle',schedule);
+  document.addEventListener('visibilitychange',schedule);
   window.addEventListener('online',load);
   document.querySelector('.cn-bottom').hidden=!active();if(active())load();
 }());

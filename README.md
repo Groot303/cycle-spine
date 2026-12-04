@@ -1,6 +1,8 @@
-# chan-monitor-web
+# Cycle Spine (龙脊)
 
-美股缠论信号与自动模拟策略、A股连板研究工作台（FastAPI + 静态前端）。**美股规则为启发式，未确认信号可能重绘；A股为观察数据，不提供买卖点或自动交易。**
+[GitHub · Groot303/cycle-spine](https://github.com/Groot303/cycle-spine)
+
+美股缠论信号与自动模拟策略、A 股周期复盘决策工作台（FastAPI + 静态前端）。**美股规则为启发式，未确认信号可能重绘；A股为观察数据，不提供买卖点或自动交易。**
 
 ## 后续建设范围
 
@@ -13,7 +15,7 @@
 ## 自动部署（CI/CD）
 push 到 main → GitHub Actions「Deploy to VPS」→ SSH 到 VPS 执行 `/opt/chan-monitor/deploy.sh`：
 1. `git pull --ff-only` 拉取最新代码（只快进，绝不 rebase/reset/force）
-2. 只在 `api.py` / `api.service` 变更时才重启 `chan-api`；只改 `site/` 等静态内容时不重启
+2. 只在 `api.py` / `api.service` / `requirements.txt` 变更时才重启 `chan-api`；只改 `site/` 等静态内容时不重启
 3. 健康检查通过才算部署成功；失败自动回滚
 
 通常 30 秒内生效。**不需要任何人再去 VPS 上手动 `git pull`。**
@@ -45,8 +47,16 @@ Cloudflare Pages 已于 2026-10-13 停用。现由阿里云 VPS（FastAPI + Cadd
 - 部署工作流所需 Secrets（仓库 Settings → Secrets and variables → Actions）：`VPS_HOST`、`VPS_USER`、`VPS_SSH_KEY_B64`。
 - 行情来自 Alpaca(IEX 免费实时)，API Key 放在 VPS `/opt/chan-monitor/.env`，不在 GitHub Secrets 里。失败标的记录在 `failures`。
 
-## A股连板研究
+## A 股周期复盘
 
-只读接口 `/api/cn/research`，及[题材接力观察](docs/cn-theme-relay.md)接口 `/api/cn/relay`。后台独立按分钟采集东财观察池及开盘啦当日题材归因，保存原始来源和网站观察日志；无可用数据时明确显示未知或过期。交易日选择只展示实际已采集记录，不伪造历史回放。
+`GET /api/cn/cockpit?date=YYYY-MM-DD&days=22` 返回出手环境、周期全景、亏钱效应、板块分时、角色梯队、盘中事件以及次日复盘计划。复盘日可从周期图或日期选择器切换。盘中图依赖已保存的采样。历史日终回填验证东财四池返回日期，并在可获取时补指数日线。东财返回错日期或池不完整时，该日保留缺口，可再次回填。异动监控采用区间收益偏离估算，交易所认定以公告为准。
+
+`GET /api/cn/auth/status` 检查写权限。保存标定使用 `POST /api/cn/overrides/role`、`POST /api/cn/overrides/cycle` 和 `POST /api/cn/journal`，手动补日终使用 `POST /api/cn/backfill?days=22`。写接口要求 `x-api-token` 与服务端 `API_TOKEN` 一致。Fixture 使用独立临时数据库，测试口令为 `fixture-cockpit`。
+
+```sh
+python -m uvicorn tests.paper_fixture_server:app --host 127.0.0.1 --port 8000
+```
+
+旧版只读接口 `/api/cn/research`，及[题材接力观察](docs/cn-theme-relay.md)接口 `/api/cn/relay`。后台独立按分钟采集东财观察池及开盘啦当日题材归因，保存原始来源和网站观察日志；无可用数据时明确显示未知或过期。交易日选择只展示实际已采集记录，不伪造历史回放。
 
 详见 [连板研究数据契约与验收](docs/cn-limitup-research.md)。`run_cn.py`、`cn_symbols.py`及旧生成文件仅作为离线遗留资料保留，不参与网站运行、调度或通知。静态 `http.server` 仅可预览外观，研究数据需 FastAPI 后端。

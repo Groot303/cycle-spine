@@ -1924,7 +1924,7 @@
   function renderStatus() {
     var section = activeView === "symbols" ? "signals" : activeView, status = statusBySection[section];
     var el = document.getElementById("data-status"), names = {signals:"信号",holdings:"持仓",macro:"宏观"};
-    if(section === "research") { el.textContent="连板研究 · 盘中快照与题材归因"; return; }
+    if(section === "research") { el.textContent="A 股周期复盘 · 盘中快照与题材归因"; return; }
     if (section === "paper") { el.textContent = "服务器自动执行 · 只读观察持仓、收益与每次决策"; return; }
     if (section === "about") { el.textContent = "评分为启发式规则，未经回测；未确认信号可能重绘。"; return; }
     if (!status) { el.textContent = "正在读取" + names[section] + "数据…"; return; }

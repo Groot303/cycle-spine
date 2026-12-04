@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>研究手记 · 美股策略与A股连板研究</title>
+<title>龙脊 · Cycle Spine</title>
 <meta name="description" content="美股自动模拟与A股连板研究：题材归因、涨停梯队、炸板观察和昨日涨停表现。">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#f2f2f7">
@@ -29,7 +29,7 @@ if(t==="light"||t==="dark")r.setAttribute("data-theme",t);r.setAttribute("data-c
         <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 17l5-6 4 4 4-7 5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </span>
       <div class="brand-text">
-        <p class="brand-name">研究手记<span>CHAN RESEARCH</span></p>
+        <p class="brand-name">龙脊<span>Cycle Spine</span></p>
         <p class="brand-sub" id="meta-sub"><span class="dot pulse" aria-hidden="true"></span><span id="meta-short">加载中…</span></p>
       </div>
     </div>
@@ -61,7 +61,7 @@ if(t==="light"||t==="dark")r.setAttribute("data-theme",t);r.setAttribute("data-c
 
 <!-- Apple：保留清晰的功能标题，打开即进入任务；不使用口号式大标题。 -->
 <p class="data-status" id="data-status" role="status">正在连接数据…</p>
-<section class="view" id="view-research" aria-label="A股连板研究" hidden><div id="cn-research-app" aria-live="polite"></div></section>
+<section class="view" id="view-research" aria-label="A股连板研究" hidden><div id="cn-cockpit"><header class="cockpit-header"><h1>龙脊 · A 股周期复盘决策工作台</h1><button type="button" data-auth>🔒 只读模式 / 解锁人工标定</button></header><div class="cockpit-status"><span role="status">等待工作台快照</span> <button type="button" data-retry>重试</button></div><div class="cockpit-content"></div><dialog aria-label="人工标定"></dialog></div><details class="cockpit-legacy"><summary>连板研究与接力观察</summary><div id="cn-research-app" aria-live="polite"></div></details></section>
 
   <!-- 概览卡片 -->
   <section class="kpis" id="kpis" aria-label="当前市场信号概览">
@@ -352,6 +352,7 @@ if(t==="light"||t==="dark")r.setAttribute("data-theme",t);r.setAttribute("data-c
 <script src="app.js"></script>
 <script src="strategy.js"></script>
 <script src="cn-research.js"></script>
+<script src="cn-cockpit.js"></script>
 <script src="cn-relay.js"></script>
 </body>
 </html>

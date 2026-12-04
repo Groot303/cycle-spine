@@ -15,7 +15,7 @@ const path=require('node:path');
     page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().includes('/api/')&&r.method()!=='GET')writes.push(r.url());});
     await page.route('**/api/cn/relay*',async route=>fail?route.fulfill({status:503,body:'test outage'}):route.continue());
     await page.goto(base);await page.locator('.signal-note').first().waitFor();
-    await page.locator('[data-market="cn"]').click();await page.locator('[data-cn-theme]').first().waitFor();
+    await page.locator('[data-market="cn"]').click();if (await page.locator('.cockpit-legacy').getAttribute('open') === null) await page.locator('.cockpit-legacy > summary').click();await page.locator('[data-cn-theme]').first().waitFor();
     await page.locator('.cn-bottom [data-cn-tab="relay"]').click();
     const app=page.locator('#cn-relay-app');await app.locator('.cn-relay-row').waitFor();
     assert.match(await app.innerText(),/机器人 · 集中开板/);assert.match(await app.innerText(),/商业航天[\s\S]*\+3只/);

@@ -46,14 +46,14 @@ const path=require('node:path');
     await page.waitForFunction(()=>document.querySelector('#paper-app [data-strategy-version="v2"]')?.getAttribute('aria-pressed')==='true');
     assert.match(await page.locator('#paper-app').innerText(),/按买点复盘/);
     assert.match(await page.locator('#paper-app').innerText(),/完整交易胜率/);
-    // 两个市场分别建设：A股保留原页面，不展示/创建美股练习入口。
+    // 两个市场分别建设：A股进入周期复盘工作台，不展示/创建美股练习入口。
     await page.locator('[data-market="cn"]').click();
-    await page.locator('#cn-research-app h1').waitFor();
+    await page.locator('#cockpit-module-0').waitFor();
     assert.equal(await page.locator('.tab[data-view="paper"]:visible').count(),0);
     await page.evaluate(()=>{location.hash='paper';});
     await page.waitForFunction(()=>location.hash==='#research');
     assert.equal(await page.locator('#view-paper').isVisible(),false);
-    assert.equal(await page.locator('#cn-research-app').isVisible(),true);
+    assert.equal(await page.locator('#cn-cockpit').isVisible(),true);
     await page.locator('[data-market="us"]').click();
     await page.waitForFunction(()=>document.body.dataset.market==='us');
     await page.locator('.tabs-bottom [data-view="paper"]').click();

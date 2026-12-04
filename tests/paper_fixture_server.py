@@ -49,11 +49,17 @@ def reset_relay(kind='complete'):
             (relay_fixtures.DAY,f['observed_at'],json.dumps(f)))
     relay_clock.now=relay_fixtures.ANCHOR+timedelta(minutes=4 if kind=='pending' else 30)
 reset_relay()
+from tests.cn_cockpit_fixture import seed as seed_cockpit
+cockpit_store=CNResearch(Path(tmp.name)/'cockpit.sqlite',calendar=CNCalendar(),clock=cn_clock)
+seed_cockpit(cockpit_store,(cn_clock.now+timedelta(days=1)).date())
 class UIResearch(CNResearch):
+    def cockpit_inputs(self,date,days):return cockpit_store.cockpit_inputs(date,days)
+    def save_annotation(self,section,values):return cockpit_store.save_annotation(section,values)
+    def backfill_daily_history(self,days=22):return {'status':'completed','saved':[],'failed':[]}
     def relay_report(self,date=None):return relay_store.relay_report(date)
 cn_research=UIResearch(Path(tmp.name)/'research.sqlite',cn_source,CNCalendar(),cn_clock);cn_research.collect()
 cn_clock.now+=timedelta(days=1);cn_source.rows=cn_fixtures.fixtures(cn_clock);cn_research.collect()
-app.include_router(research_router(cn_research))
+app.include_router(research_router(cn_research,lambda: "fixture-cockpit"))
 
 @app.post('/test/relay/{kind}')
 def relay_fixture(kind:str):

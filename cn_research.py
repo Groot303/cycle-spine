@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from cn_limitup_source import PublicLimitupSource, ResearchClock, build_snapshot, attribution_summary, valid_attribution
+from cn_limitup_source import PublicLimitupSource, ResearchClock, SH, build_snapshot, attribution_summary, valid_attribution
 
 
 def dump(value):return json.dumps(value,ensure_ascii=False,separators=(',',':'))
@@ -18,6 +18,8 @@ class CNResearch:
         self.path=Path(path);self.clock=clock or (lambda:datetime.now(timezone.utc))
         self.source=source or PublicLimitupSource(self.clock);self.calendar=calendar or ResearchClock()
         self.lock=threading.Lock()
+        self.close_cache={}
+        self.backfill_lock=threading.Lock()
 
     @contextmanager
     def db(self):
@@ -32,6 +34,9 @@ class CNResearch:
             CREATE TABLE IF NOT EXISTS observation_events(id INTEGER PRIMARY KEY,date TEXT,code TEXT,observed_at TEXT,kind TEXT,payload TEXT);
             CREATE TABLE IF NOT EXISTS runtime(id INTEGER PRIMARY KEY CHECK(id=1),last_attempt TEXT,error TEXT);
             CREATE TABLE IF NOT EXISTS theme_memory(date TEXT,code TEXT,note TEXT,PRIMARY KEY(date,code));
+            CREATE TABLE IF NOT EXISTS cn_role_overrides(trade_date TEXT,symbol TEXT,theme_override TEXT,role TEXT,cycle_parent_id TEXT,is_promoted INTEGER DEFAULT 0,note TEXT,updated_at TEXT,PRIMARY KEY(trade_date,symbol));
+            CREATE TABLE IF NOT EXISTS cn_cycle_overrides(cycle_id TEXT PRIMARY KEY,name TEXT,theme TEXT,parent_cycle_id TEXT,start_date TEXT,end_date TEXT,anchor_symbol TEXT,node_date TEXT,node_type TEXT,note TEXT,updated_at TEXT);
+            CREATE TABLE IF NOT EXISTS cn_daily_journal(trade_date TEXT PRIMARY KEY,phase_override TEXT,memo_text TEXT,tomorrow_anchors_json TEXT,updated_at TEXT);
             CREATE TRIGGER IF NOT EXISTS cn_events_no_update BEFORE UPDATE ON observation_events BEGIN SELECT RAISE(ABORT,'immutable observations'); END;
             CREATE TRIGGER IF NOT EXISTS cn_events_no_delete BEFORE DELETE ON observation_events BEGIN SELECT RAISE(ABORT,'immutable observations'); END;
             CREATE INDEX IF NOT EXISTS cn_snapshots_date ON snapshots(date,id);
@@ -60,6 +65,13 @@ class CNResearch:
             try:
                 envelopes=self.source.fetch(context['trade_date'])
                 observed=self.clock();snapshot=build_snapshot(envelopes,context,observed,prior)
+                if snapshot['coherent'] and hasattr(self.source,'supplements'):
+                    (market,market_meta),(movers,movers_meta)=self.source.supplements(snapshot['trade_date'])
+                    snapshot['sources'].update(market_context=market_meta,active_movers=movers_meta)
+                    snapshot['market_context'].update(market or {})
+                    sealed={row['code'] for row in snapshot['pools']['up']}
+                    snapshot['active_movers']=[row for row in movers or [] if row['code'] not in sealed]
+                    self.add_regulatory_evidence(snapshot)
                 with self.db() as db:
                     for envelope in envelopes:
                         if 'payload' not in envelope:continue
@@ -67,10 +79,24 @@ class CNResearch:
                         db.execute('INSERT OR IGNORE INTO raw_sources(source,date,received_at,digest,payload) VALUES(?,?,?,?,?)',
                                    (envelope['key'],context['trade_date'],envelope['received_at'],digest,dump(envelope)))
                     # 来源请求失败不会覆盖最近成功快照；错误状态仍单独持久化并对外展示。
-                    if not snapshot['pools']:
+                    if not snapshot['pools'] or (previous and (not snapshot['coherent'] or any(snapshot['sources'].get(key, {}).get('status') != 'ok' for key in ('previous', 'down')))):
                         db.execute('INSERT OR REPLACE INTO runtime VALUES(1,?,?)',
                             (observed.isoformat(),'行情来源暂不可用，未用空列表覆盖历史快照'))
                         return
+                    if previous and previous['date']==snapshot['trade_date']:
+                        old=json.loads(previous['payload'])
+                        if snapshot['sources'].get('market_context',{}).get('status')=='error':
+                            for key in ('market_volume_trillion','market_volume_delta','indices','volume_basis'):
+                                if key in old['market_context']:
+                                    snapshot['market_context'][key]=old['market_context'][key]
+                            snapshot['sources']['market_context'].update(status='stale',prior_observed_at=old['observed_at'])
+                        for code,proof in old.get('regulatory_evidence',{}).items():
+                            snapshot.setdefault('regulatory_evidence',{}).setdefault(code,{**proof,'stale':True})
+                    prior_day=db.execute('SELECT payload FROM daily WHERE date<? ORDER BY date DESC LIMIT 1',(snapshot['trade_date'],)).fetchone()
+                    volume=snapshot['market_context'].get('market_volume_trillion')
+                    prior_volume=json.loads(prior_day['payload'])['market_context'].get('market_volume_trillion') if prior_day else None
+                    if volume is not None and prior_volume is not None:
+                        snapshot['market_context']['market_volume_delta']=volume-prior_volume
                     self.remember_attributions(db,snapshot)
                     self.observe(db,snapshot)
                     payload=dump(snapshot)
@@ -171,3 +197,163 @@ class CNResearch:
         with self.db() as db:
             rows=list(db.execute('SELECT payload FROM snapshots WHERE date=? ORDER BY id',(day,)))
         return analyze((json.loads(row['payload']) for row in rows),day,now,session)
+
+    def cockpit_inputs(self, date, days):
+        with self.db() as db:
+            dates=[row[0] for row in db.execute('SELECT date FROM daily ORDER BY date DESC LIMIT 60')]
+            requested=date
+            date=date or (dates[0] if dates else None)
+            daily=[json.loads(row[0]) for row in db.execute(
+                'SELECT payload FROM daily WHERE date<=? ORDER BY date DESC LIMIT ?', (date,days))][::-1]
+            frames=[json.loads(row[0]) for row in db.execute(
+                'SELECT payload FROM snapshots WHERE date=? ORDER BY observed_at,id', (date,))]
+            first=daily[0]['trade_date'] if daily else date
+            roles={(r['trade_date'],r['symbol']):dict(r) for r in db.execute(
+                'SELECT * FROM cn_role_overrides WHERE trade_date BETWEEN ? AND ?', (first,date))}
+            memory={(r['date'],r['code']):json.loads(r['note']) for r in db.execute(
+                'SELECT * FROM theme_memory WHERE date BETWEEN ? AND ?', (first,date))}
+            journals={r['trade_date']:dict(r,anchors=json.loads(r['tomorrow_anchors_json'] or '{}')) for r in db.execute(
+                'SELECT * FROM cn_daily_journal WHERE trade_date BETWEEN ? AND ?', (first,date))}
+            cycles=[dict(r) for r in db.execute(
+                'SELECT * FROM cn_cycle_overrides WHERE (start_date IS NULL OR start_date<=?) AND (end_date IS NULL OR end_date>=?)', (date,first))]
+        report=self.report(requested)
+        if daily and report['status']=='unavailable' and daily[-1]['trade_date']==date and daily[-1].get('market_context',{}).get('historical_backfill'):
+            report=self.report(date)
+        return dict(daily=daily,frames=frames,roles=roles,memory=memory,journals=journals,cycles=cycles,
+                    dates=dates,status=report['status'],error=report.get('collection_error'))
+
+    def save_annotation(self, section, values):
+        tables={
+            'role':('cn_role_overrides', ('trade_date','symbol'), ('theme_override','role','cycle_parent_id','is_promoted','note')),
+            'cycle':('cn_cycle_overrides', ('cycle_id',), ('name','theme','parent_cycle_id','start_date','end_date','anchor_symbol','node_date','node_type','note')),
+            'journal':('cn_daily_journal', ('trade_date',), ('phase_override','memo_text','tomorrow_anchors_json')),
+        }
+        table,keys,fields=tables[section]
+        where=' AND '.join(f'{k}=?' for k in keys)
+        identity=tuple(values[k] for k in keys)
+        with self.db() as db:
+            if values.get('delete'):
+                db.execute(f'DELETE FROM {table} WHERE {where}',identity)
+                return
+            if section=='cycle' and 'parent_cycle_id' in values:
+                parent=values['parent_cycle_id']
+                seen={values['cycle_id']}
+                while parent:
+                    if parent in seen:
+                        raise ValueError('周期父子关系存在循环')
+                    seen.add(parent)
+                    row=db.execute('SELECT parent_cycle_id FROM cn_cycle_overrides WHERE cycle_id=?',(parent,)).fetchone()
+                    parent=row[0] if row else None
+            changes={k:values[k] for k in fields if k in values}
+            changes['updated_at']=self.clock().isoformat()
+            columns=(*keys,*changes)
+            db.execute(f"INSERT INTO {table} ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)}) "
+                       f"ON CONFLICT ({','.join(keys)}) DO UPDATE SET "+','.join(f'{k}=excluded.{k}' for k in changes),
+                       (*identity,*changes.values()))
+
+    def backfill_daily_history(self, days=22):
+        import time
+        if not self.backfill_lock.acquire(blocking=False):
+            return {'status':'busy','saved':[],'failed':[]}
+        try:
+            today=self.clock().astimezone(SH).date()
+            dates=[]
+            for offset in range(1,75):
+                day=(today-timedelta(days=offset)).isoformat()
+                if self.calendar.session(day):
+                    dates.append(day)
+                if len(dates)==days:
+                    break
+            with self.db() as db:
+                existing={row[0] for row in db.execute('SELECT date FROM daily')}
+            saved,failed=[],[]
+            for day in reversed(dates):
+                if day in existing:
+                    continue
+                try:
+                    envelopes=self.source.fetch_history(day)
+                    now=self.clock()
+                    snapshot=build_snapshot(envelopes,dict(trade_date=day,active=False,phase='closed',historical_backfill=True),now)
+                    if not snapshot['coherent'] or any(snapshot['sources'].get(k,{}).get('status')!='ok' for k in ('previous','down')):
+                        failed.append(day)
+                    else:
+                        if hasattr(self.source,'historical_market'):
+                            try:
+                                market=self.source.historical_market(day)
+                                snapshot['market_context'].update(market)
+                                snapshot['sources']['market_context']=dict(source='eastmoney',status='ok'
+                                    if market.get('market_volume_trillion') is not None and len(market['indices'])==3 else 'partial')
+                            except Exception:
+                                snapshot['sources']['market_context']=dict(source='eastmoney',status='error')
+                        with self.db() as db:
+                            db.execute('INSERT OR IGNORE INTO daily VALUES(?,?,?)',(day,now.isoformat(),dump(snapshot)))
+                        saved.append(day)
+                except Exception:
+                    failed.append(day)
+                time.sleep(0.25)
+            return {'status':'partial' if failed else 'completed','saved':saved,'failed':failed}
+        finally:
+            self.backfill_lock.release()
+
+
+    def add_regulatory_evidence(self, snapshot):
+        """At most four new daily series per collection, with retries limited by cache."""
+        if not hasattr(self.source,'close_series'):
+            return
+        day=snapshot['trade_date']
+        self.close_cache={key:value for key,value in self.close_cache.items() if key[0]==day}
+        leaders=[r for r in snapshot['pools'].get('up',[]) if r['boards']>=3]
+        trends=[r for r in snapshot.get('active_movers',[]) if r.get('amount',0)>=1e9][:2]
+        evidence={}
+        remaining=4
+
+        def closes(secid, adjust):
+            nonlocal remaining
+            key=(day,secid,adjust)
+            cached=self.close_cache.get(key)
+            if cached and (cached[1] or (self.clock()-cached[0]).total_seconds()<300):
+                return cached[1]
+            if not remaining:
+                return {}
+            remaining-=1
+            try:
+                data=self.source.close_series(secid,day,adjust)
+                data.pop(day,None)
+            except Exception:
+                data={}
+            self.close_cache[key]=(self.clock(),data)
+            return data
+
+        indices=snapshot['market_context'].get('indices',{})
+        sh=snapshot['market_context'].get('sh_main_pct',indices.get('上证'))
+        sz=snapshot['market_context'].get('sz_pct')
+        for row in sorted(leaders,key=lambda r:-r['boards'])+trends:
+            symbol=row['code']
+            if symbol.startswith(('4','8','92')):
+                continue
+            prefix='1' if symbol.startswith('6') else '0'
+            growth=symbol.startswith('30')
+            star=symbol.startswith('68')
+            index='1.000688' if star else '1.000001' if prefix=='1' else '0.399006' if growth else '0.399106'
+            index_pct=snapshot['market_context'].get('star_pct') if star else sh if prefix=='1' else indices.get('创业板') if growth else sz
+            if index_pct is None:
+                continue
+            reference=closes(index,0)
+            if not reference:
+                continue
+            series=closes(prefix+'.'+symbol,1)
+            sessions=sorted(reference)
+            if not series:
+                continue
+            deviations={}
+            for n in (10,30):
+                window=sessions[-n:]
+                if len(window)<n or not all(d in series for d in window):
+                    continue
+                first,last=window[0],window[-1]
+                stock_return=series[last]*(1+row['change_pct']/100)/series[first]
+                index_return=reference[last]*(1+index_pct/100)/reference[first]
+                deviations[f'dev_{n}d_pct']=round(100*(stock_return-index_return),2)
+            if deviations:
+                evidence[symbol]=dict(**deviations,basis_note='东财前复权区间收益减市场参考指数区间收益，含目标日快照；交易所认定以公告为准')
+        snapshot['regulatory_evidence']=evidence

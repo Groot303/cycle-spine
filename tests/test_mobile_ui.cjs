@@ -158,7 +158,7 @@ const positions = {generated, positions:[{symbol:'NVDA',currency:'USD',qty:10,co
     await page.locator('#btn-filters').click();
     await page.locator('#f-reset').click();
     await page.locator('#filter-apply').click();
-    await page.locator('[data-market="cn"]').click();
+    await page.locator('[data-market="cn"]').click();if (await page.locator('.cockpit-legacy').getAttribute('open') === null) await page.locator('.cockpit-legacy > summary').click();
     await page.locator('#cn-research-app h1').waitFor();
     assert.match(await page.locator('#data-status').innerText(),/连板研究/);
     assert.equal(await page.locator('#view-signals').isVisible(),false);
@@ -168,7 +168,7 @@ const positions = {generated, positions:[{symbol:'NVDA',currency:'USD',qty:10,co
     // 手机到桌面时不能遗留遮罩或滚动锁。
     await page.locator('#btn-filters').click();
     await page.setViewportSize({width:1440,height:1000});
-    assert.equal(await page.locator('#filter-backdrop').isVisible(),false);
+    await page.locator('#filter-backdrop').waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>document.body.style.overflow),'');
     for (const width of [320,375,390,430,768,900,1024,1440]) {
       await page.setViewportSize({width,height:844});
