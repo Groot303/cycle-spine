@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from spine_static import mount_spine
 from paper_routes import router_for
 from paper_trading import PaperStore, timestamp
 from tests.test_paper_trading import Clock, Market
@@ -127,4 +128,5 @@ def macro(): return {'generated':'2026-10-27','indicators':{},'failures':{}}
 
 app.mount('/api/charts',StaticFiles(directory=site/'data/charts'))
 app.mount('/api/charts_cn',StaticFiles(directory=site/'data/charts_cn'))
+mount_spine(app, site.parent / 'spine-web' / 'dist')
 app.mount('/',StaticFiles(directory=site,html=True))

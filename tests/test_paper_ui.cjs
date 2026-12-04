@@ -46,16 +46,13 @@ const path=require('node:path');
     await page.waitForFunction(()=>document.querySelector('#paper-app [data-strategy-version="v2"]')?.getAttribute('aria-pressed')==='true');
     assert.match(await page.locator('#paper-app').innerText(),/按买点复盘/);
     assert.match(await page.locator('#paper-app').innerText(),/完整交易胜率/);
-    // 两个市场分别建设：A股进入周期复盘工作台，不展示/创建美股练习入口。
-    await page.locator('[data-market="cn"]').click();
-    await page.locator('#cockpit-module-0').waitFor();
-    assert.equal(await page.locator('.tab[data-view="paper"]:visible').count(),0);
-    await page.evaluate(()=>{location.hash='paper';});
-    await page.waitForFunction(()=>location.hash==='#research');
-    assert.equal(await page.locator('#view-paper').isVisible(),false);
-    assert.equal(await page.locator('#cn-cockpit').isVisible(),true);
-    await page.locator('[data-market="us"]').click();
-    await page.waitForFunction(()=>document.body.dataset.market==='us');
+    // 独立 A 股应用有自己的文档，返回后重新加载美股策略。
+    await page.getByRole("link",{name:"龙脊 · A股"}).click();
+    await page.locator("#cockpit-module-0").waitFor();
+    assert.equal(new URL(page.url()).pathname,"/spine");
+    assert.equal(await page.locator('#view-paper,.tab[data-view="paper"]').count(),0);
+    await page.getByRole("link",{name:"← 返回美股"}).click();
+    await page.waitForFunction(()=>document.body.dataset.market==="us");
     await page.locator('.tabs-bottom [data-view="paper"]').click();
     await page.locator('#strategy-refresh').waitFor();
     assert.match(await page.locator('#paper-app').innerText(),/自动止损/);

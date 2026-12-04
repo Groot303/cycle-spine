@@ -72,7 +72,7 @@ if echo "$CHANGED" | grep -qx "requirements.txt"; then
   NEED_RESTART=1
 fi
 
-if echo "$CHANGED" | grep -qx "api.py"; then NEED_RESTART=1; fi
+if echo "$CHANGED" | grep -Exq '(api|spine_static)\.py'; then NEED_RESTART=1; fi
 
 rollback() {
   log "rolling back to $PREV"
@@ -87,7 +87,7 @@ rollback() {
 }
 
 if [ "$NEED_RESTART" = "1" ]; then
-  if ! python3 -m py_compile api.py 2>>"$LOG"; then log "ABORT: api.py syntax error"; rollback; fi
+  if ! python3 -m py_compile api.py spine_static.py 2>>"$LOG"; then log "ABORT: API syntax error"; rollback; fi
   systemctl restart chan-api >>"$LOG" 2>&1
   sleep 6
   if curl -sf -o /dev/null http://127.0.0.1:8000/api/health; then log "OK restarted at $REMOTE"; else log "health FAILED"; rollback; fi

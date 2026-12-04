@@ -46,7 +46,7 @@ async function helperChecks(){
     unblock();await page.locator('#retry').click();await page.locator('.signal-note').first().waitFor();
     started=request('/api/signals');await page.evaluate(()=>dispatchEvent(new Event('online')));await started;await page.locator('.signal-note').first().waitFor();
     started=request('/api/signals');await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await started;await page.locator('.signal-note').first().waitFor();
-    blocked='/api/cn/research';started=request(blocked);await page.locator('[data-market="cn"]').click();if (await page.locator('.cockpit-legacy').getAttribute('open') === null) await page.locator('.cockpit-legacy > summary').click();await started;
+    blocked='/api/cn/research';started=request(blocked);await page.getByRole('link',{name:'龙脊 · A股'}).click();if (await page.locator('.cockpit-legacy').getAttribute('open') === null) await page.locator('.cockpit-legacy > summary').click();await started;
     await page.clock.runFor(15010);await page.waitForFunction(()=>document.getElementById('cn-status')?.textContent.includes('请求超时'));
     unblock();await page.locator('#cn-refresh').click();await page.locator('[data-cn-theme]').first().waitFor();
     const themes=await page.locator('[data-cn-theme]').count();
@@ -55,7 +55,7 @@ async function helperChecks(){
     assert.equal(await page.locator('[data-cn-theme]').count(),themes,'CN last snapshot survives timeout with stale label');
     unblock();await page.evaluate(()=>dispatchEvent(new Event('online')));
     await page.waitForFunction(()=>!document.getElementById('cn-status').textContent.includes('请求超时'));
-    await page.locator('[data-market="us"]').click();await page.locator('.signal-note').first().waitFor();
+    await page.getByRole('link',{name:'← 返回美股'}).click();await page.locator('.signal-note').first().waitFor();
     blocked='/api/strategy/us';started=request(blocked);await page.locator('.tabs-bottom [data-view="paper"]').click();await started;await page.clock.runFor(15010);
     await page.locator('#strategy-retry').waitFor();assert.match(await page.locator('#paper-app').innerText(),/请求超时/);
     assert.doesNotMatch(await page.locator('#paper-app').innerText(),/正在读取服务器/);
@@ -68,7 +68,7 @@ async function helperChecks(){
     blocked='/api/macro';started=request(blocked);await page.locator('.tabs-bottom [data-view="macro"]').click();await started;await page.clock.runFor(15010);
     await page.locator('#macro-retry').waitFor();assert.match(await page.locator('#macro-body').innerText(),/请求超时/);
     unblock();await page.locator('#macro-retry').click();await page.locator('#macro-retry').waitFor({state:'hidden'});
-    await page.locator('[data-market="cn"]').click();if (await page.locator('.cockpit-legacy').getAttribute('open') === null) await page.locator('.cockpit-legacy > summary').click();await page.locator('[data-cn-theme]').first().waitFor();
+    await page.getByRole('link',{name:'龙脊 · A股'}).click();if (await page.locator('.cockpit-legacy').getAttribute('open') === null) await page.locator('.cockpit-legacy > summary').click();await page.locator('[data-cn-theme]').first().waitFor();
     await page.locator('.cn-bottom [data-cn-tab="relay"]').click();await page.locator('.cn-relay-row').waitFor();
     blocked='/api/cn/relay';started=request(blocked);await page.locator('#cn-refresh').click();await started;
     // 主研究快照同时刷新；等它完成，避免把非故障请求也快进到超时。

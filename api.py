@@ -461,6 +461,8 @@ for _sub, _dirname in (("img", "img"), ("charts", "data/charts")):
 
 # full-stack: serve the web frontend from the same origin (no CORS / tunnel).
 # Mounted last so explicit /api/* routes take precedence.
+from spine_static import mount_spine
+mount_spine(app, Path(__file__).resolve().parent / "spine-web" / "dist")
 _site_dir = REPO / "site"
 if _site_dir.is_dir():
     app.mount("/", StaticFiles(directory=str(_site_dir), html=True), name="site")

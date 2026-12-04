@@ -68,3 +68,5 @@ jobs:
         run: |
           curl -fsS --max-time 20 --retry 3 --retry-delay 5 \
             -o /dev/null -w "site HTTP %{http_code}\n" https://groot303.duckdns.org/
+          curl -fsS --max-time 20 --retry 3 --retry-delay 5 \
+            -o /dev/null -w "spine HTTP %{http_code}\n" https://groot303.duckdns.org/spine

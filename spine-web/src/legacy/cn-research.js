@@ -1,3 +1,4 @@
+import { getJSON } from "../api/cockpitClient";
 /* 独立A股连板研究台：只读快照，关注清单只存本地，不提供交易或买卖点。 */
 (function(){
   'use strict';
@@ -13,7 +14,7 @@
   const panel=(title,html)=>'<section class="cn-panel"><h2>'+esc(title)+'</h2>'+html+'</section>';
   let data=null,tab='themes',query='',date='',height=0,theme=null,ladderTheme='',busy=false,serial=0,focusBefore=null,overflowBefore='';
   let watch=[];try{watch=JSON.parse(localStorage.getItem('cn.research.watch.v1')||'[]').filter(c=>/^\d{6}$/.test(c));}catch(_){}
-  const active=()=>document.body.dataset.market==='cn';
+  const active=()=>root.parentElement.open;
   function pool(key){return data?.pools?.[key] || [];}
   function brokenText(group){
     const known=group.known_broken_count ?? group.broken_count;
@@ -67,9 +68,6 @@
     document.getElementById('cn-metrics').innerHTML=[['已观察高度',summary.observed_height,'板'],['当前涨停',summary.sealed_count,''],['当前炸板',summary.broken_count,''],['当前跌停',summary.down_count,'']].map(([name,value,unit])=>'<div><span>'+name+'</span><strong>'+esc(fmt(value))+esc(value==null?'':unit)+'</strong></div>').join('');
     const selector=document.getElementById('cn-date');selector.innerHTML='<option value="">最近交易日</option>'+(data.available_dates || []).map(d=>'<option value="'+esc(d)+'">'+esc(d)+' 采集记录</option>').join('');
     if(date && !(data.available_dates || []).includes(date))selector.insertAdjacentHTML('beforeend','<option value="'+esc(date)+'">'+esc(date)+'</option>');selector.value=date;
-    document.getElementById('data-status').textContent='A股连板研究 · '+(labels[state] || state)+' · '+(data.trade_date || '日期待核验');
-    document.getElementById('meta-short').textContent=data.trade_date || '连板研究';
-    document.getElementById('foot-meta').textContent='研究快照接收时间：'+time(data.observed_at)+'（北京时间）。行业、概念和当日涨停归因分别记录。';
     renderContent();renderMethod();
   }
   function renderContent(){
@@ -127,27 +125,24 @@
     if(event.target.closest('#cn-theme-back')){theme=null;renderContent();}
   });
   async function load(){
-    if(!active() || !root.parentElement.open || document.hidden || busy)return;
+    if(!active() || document.hidden || busy)return;
     busy=true;const version=++serial,requestedDate=date;
     if(!document.getElementById('cn-content'))shell();
     try{
-      const snapshot=await window.ChanData.getJSON('/api/cn/research'+(requestedDate?'?date='+encodeURIComponent(requestedDate):''),{httpError:()=> '研究数据暂时无法读取，请刷新重试。'});
+      const snapshot=await getJSON('/api/cn/research'+(requestedDate?'?date='+encodeURIComponent(requestedDate):''),{httpError:()=> '研究数据暂时无法读取，请刷新重试。'});
       if(snapshot.schema!=='cn-limitup-research-v1')throw new Error('研究数据格式暂不可用。');
       if(version===serial && requestedDate===date && active()){data=snapshot;render();}
     }catch(error){if(version===serial && active()){const status=document.getElementById('cn-status');status.dataset.state='stale';status.textContent=error.message+(data?' 下方保留上次快照：'+time(data.observed_at):' 暂无行情，不使用示例填充。');}}
     finally{busy=false;if((version!==serial || requestedDate!==date) && active())queueMicrotask(load);}
   }
-  window.addEventListener('chan-market',()=>{serial++;if(!active()){if(dialog.open)dialog.close();}else queueMicrotask(load);});
-  window.addEventListener('chan-view',e=>{if(e.detail?.view==='research')queueMicrotask(load);});
   let interval;
   function schedule(){
     clearInterval(interval);
-    if(active()&&root.parentElement.open&&!document.hidden){
+    if(active()&&!document.hidden){
       load();
       interval=setInterval(load,30000);
     }
   }
-  window.addEventListener('chan-market',schedule);
   root.parentElement.addEventListener('toggle',schedule);
   document.addEventListener('visibilitychange',schedule);
   window.addEventListener('online',load);

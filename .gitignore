@@ -8,3 +8,4 @@ preview/
 .venv
 # generated IBKR positions (local only, never commit)
 site/data/positions_ibkr.json
+spine-web/node_modules/

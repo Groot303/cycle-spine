@@ -6,7 +6,7 @@
 
 ## 后续建设范围
 
-美股与 A 股分别建设。A股已替换为连板研究：当日题材归因、涨停梯队、炸板观察、题材接力、昨日涨停表现和本机关注清单。旧A股缠论运行任务、页面和通知已停用。
+同仓库提供两个前端，共用 FastAPI 后端。`/` 由 `site/` 提供美股工作台，含信号、标的总览、自动策略、大环境和说明。`/spine` 由 `spine-web/` 提供独立的「龙脊 · Cycle Spine」A 股周期复盘应用。原 `/#research` 链接会跳转到 `/spine`。
 不要默认把美股入场/筛选/撮合规则套用于 A 股。详见 [市场建设范围](docs/market-scope.md)。
 
 ## 信号类型
@@ -15,7 +15,7 @@
 ## 自动部署（CI/CD）
 push 到 main → GitHub Actions「Deploy to VPS」→ SSH 到 VPS 执行 `/opt/chan-monitor/deploy.sh`：
 1. `git pull --ff-only` 拉取最新代码（只快进，绝不 rebase/reset/force）
-2. 只在 `api.py` / `api.service` / `requirements.txt` 变更时才重启 `chan-api`；只改 `site/` 等静态内容时不重启
+2. `api.py`、`spine_static.py`、`api.service` 或 `requirements.txt` 变更时重启 `chan-api`。仅更新 `site/` 或 `spine-web/dist/` 时直接提供新版静态文件
 3. 健康检查通过才算部署成功；失败自动回滚
 
 通常 30 秒内生效。**不需要任何人再去 VPS 上手动 `git pull`。**
@@ -48,6 +48,16 @@ Cloudflare Pages 已于 2026-10-13 停用。现由阿里云 VPS（FastAPI + Cadd
 - 行情来自 Alpaca(IEX 免费实时)，API Key 放在 VPS `/opt/chan-monitor/.env`，不在 GitHub Secrets 里。失败标的记录在 `failures`。
 
 ## A 股周期复盘
+
+龙脊使用 Vite、React 和 TypeScript，本地开发使用 Node.js 22。先启动下方 Fixture 或在 8000 端口运行正式 API，再启动 Vite 开发服务。
+
+```sh
+cd spine-web
+npm ci
+npm run dev
+```
+
+访问终端提示地址下的 `/spine/`。Vite 将 `/api/*` 请求代理到 `http://127.0.0.1:8000`。提交前在 `spine-web/` 中执行 `npx tsc --noEmit && npm run build`，并提交生成的 `dist/`。VPS 随 Git 更新取得静态文件，FastAPI 直接托管 `/spine`，VPS 无需安装 Node.js。
 
 `GET /api/cn/cockpit?date=YYYY-MM-DD&days=22` 返回出手环境、周期全景、亏钱效应、板块分时、角色梯队、盘中事件以及次日复盘计划。复盘日可从周期图或日期选择器切换。盘中图依赖已保存的采样。历史日终回填验证东财四池返回日期，并在可获取时补指数日线。东财返回错日期或池不完整时，该日保留缺口，可再次回填。异动监控采用区间收益偏离估算，交易所认定以公告为准。
 

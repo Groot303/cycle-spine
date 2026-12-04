@@ -46,19 +46,17 @@
   var DIR = { up: "向上", down: "向下", range: "震荡", inside: "震荡" };
   var POS = { above: "中枢上方", below: "中枢下方", inside: "中枢内", none: "无中枢" };
   var TIER = [[5, "hi", "高"], [2.5, "mid", "中"], [-Infinity, "lo", "低"]];
-  // 市场配置:美股(us) / A股指数与个股(cn)
+  // 美股市场配置
   // API_BASE: 恒为空串 = 同源后端(api.py 同源托管 site/ + /api/*)。设置面板的 API 地址输入已删除。
   var API_BASE = "";
   var MK = {
     us: { label: "美股", api: "/api/signals", tz: "ET", src: "Alpaca(IEX) / Yahoo Finance(纳指)", delay: "行情可能延迟",
           watch: ["AAOI","AAPL","AMD","AVGO","GOOG","INTC","LITE","META","MRNA","MRVL","MU","NOK","NVDA","ORCL","PLTR","SKHY","SNDK","SPCX","TSLA","TSM","纳指"],
-          searchPh: "搜索代码,如 NVDA" },
-    cn: { label: "A股", api: "/api/cn/research", tz: "北京时间", src: "连板研究", delay: "来源延迟尚未验证",
-          watch: [], searchPh: "搜索名称、代码或题材" }
+          searchPh: "搜索代码,如 NVDA" }
   };
   function apiURL() { var m = MK[MARKET]; return (API_BASE || "") + m.api; }
   function signalsURL() { return apiURL(); }
-  var MARKET = lsGet("chan.market") === "cn" ? "cn" : "us";
+  var MARKET = "us";
   var DEFAULT_F = { q: "", level: "", type: "", conf: "", min: 3, recent: false, sort: "score", dir: "desc" };
   // filters.v2:旧版默认 recent=true 已写入 localStorage,换键后首次加载回落到新默认(显示全部信号)
   var LS = { theme: "chan.theme", mode: "chan.mode", filters: "chan.filters.v2" };
@@ -210,16 +208,15 @@
   window.addEventListener("apple-dismiss-settings", closeSettings);
   // ---------- 导航 ----------
   function setView(v, noHash) {
-    if (MARKET === "cn") { v = "research"; history.replaceState(null,"","#research"); }
+    if (v === "research") { location.replace("/spine"); return; }
     // 持仓页已停用，旧链接和手动输入都返回信号页。
-    if (v === "paper" && MARKET !== "us") { v = "signals"; history.replaceState(null, "", "#signals"); }
     if (v === "holdings") { v = "signals"; history.replaceState(null, "", "#signals"); }
-    if (["signals", "symbols", "paper", "macro", "about", "research"].indexOf(v) < 0 || (MARKET === "us" && v === "research")) v = "signals";
+    if (["signals", "symbols", "paper", "macro", "about"].indexOf(v) < 0) v = "signals";
     VIEW = v;
     window.dispatchEvent(new CustomEvent("chan-view", {detail:{view:v}}));
     document.body.dataset.view = v;
     if (window.closeSignalFilters) closeSignalFilters(false);
-    ["signals", "symbols", "holdings", "paper", "macro", "about", "research"].forEach(function (x) { $("view-" + x).hidden = x !== v; });
+    ["signals", "symbols", "holdings", "paper", "macro", "about"].forEach(function (x) { $("view-" + x).hidden = x !== v; });
     qsa(".tab[data-view]").forEach(function (b) {
       if (b.getAttribute("data-view") === v) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
@@ -233,14 +230,7 @@
   });
   window.addEventListener("hashchange", function () { setView(location.hash.slice(1), true); });
 
-  // ---------- 市场切换(美股 / A股) ----------
   function updateMarketTexts() {
-    if (MARKET === "cn") {
-      $("foot-syms").textContent="A股专门研究连板：题材归因、涨停梯队、炸板观察和昨日涨停表现。";
-      $("foot-disclaimer").innerHTML='仅供研究，不构成交易建议。快照可能遗漏盘中开合，不能证明涨停排队成交；数据缺失不会显示为零。<span id="foot-disc-src">东财观察池 / 开盘啦题材归因，来源延迟尚未验证。</span>';
-      $("settings-colors").textContent="红 = 上涨，绿 = 下跌（A股）";
-      return;
-    }
     $("foot-disclaimer").innerHTML='<b>免责声明:</b>本页信号基于启发式规则,<b>未回测</b>,<b>不构成投资建议</b>;<b>未确认信号可能重绘</b>。<span id="foot-disc-src"></span>';
     $("settings-colors").textContent="绿 = 买，红 = 卖（美股习惯）";
     var about = $("about-src");
@@ -250,33 +240,6 @@
     var disc = $("foot-disc-src");
     if (disc) disc.textContent = "数据源 " + MK[MARKET].src + ",可能延迟或缺失。";
   }
-  function syncMarketUI() {
-    document.body.dataset.market = MARKET;
-    qsa('.tab[data-view="paper"]').forEach(function (button) { button.hidden = MARKET !== "us"; });
-    window.dispatchEvent(new CustomEvent("chan-market", {detail:{market:MARKET}}));
-    if (MARKET === "cn") setView("research");
-    else if (VIEW === "research") setView("signals");
-    qsa("[data-market]").forEach(function (b) {
-      b.setAttribute("aria-pressed", b.getAttribute("data-market") === MARKET ? "true" : "false");
-    });
-    var q = $("f-q"); if (q) q.setAttribute("placeholder", MK[MARKET].searchPh);
-    $("quick-search").setAttribute("placeholder", MK[MARKET].searchPh);
-    updateMarketTexts();
-  }
-  function switchMarket(m) {
-    if (!MK[m] || m === MARKET) { syncMarketUI(); return; }
-    MARKET = m; lsSet("chan.market", m);
-    if (window.ChanInteractive && ChanInteractive.setMarket) ChanInteractive.setMarket(m);
-    F.q = "";
-    saveFilters();
-    closeDrawer();
-    syncMarketUI();
-    load();
-  }
-  qsa("[data-market]").forEach(function (b) {
-    b.addEventListener("click", function () { switchMarket(b.getAttribute("data-market")); window.scrollTo({ top: 0, behavior: "smooth" }); });
-  });
-
   // ---------- 筛选控件 ----------
   function syncControls() {
     $("f-q").value = F.q;
@@ -360,7 +323,6 @@
   var loadSequence=0;
   function load() {
     var sequence=++loadSequence, requestMarket=MARKET;
-    if (MARKET === "cn") { setView("research"); $("meta-short").textContent="连板研究"; return; }
     showLoading();
     $("meta-short").textContent = "加载中…";
     var apiU = apiURL() + "?t=" + Date.now();
@@ -502,7 +464,7 @@
     { id: "n_acn", label: "A股成长（科创50）", layer: 3, x: 880, y: 550, theme: "growth", kind: "asset",
       def: "科创 50 为代表的 A 股高成长板块。",
       meaning: "传导是间接的：全球估值锚与风险偏好影响外资与情绪，但国内政策、流动性与基本面往往起更大作用。不能把美债传导直接等同于 A 股涨跌。",
-      live: null, liveNote: "指数信号见本站 A 股页。" }
+      live: null, liveNote: "龙脊可核对 A 股日内环境。" }
   ];
   // 传导边。sign: plus=促进 / minus=抑制 / unk=不确定。dir: 对目标端资产的方向提示（— = 机制边，无直接资产方向）。
   var TX_EDGES = [
@@ -1837,15 +1799,16 @@
     var lbOpen = !$("lightbox").hidden, drOpen = !$("drawer").hidden;
     if (e.key === "Escape") { if (!$("profile-modal").hidden) closeProfile(); else if (lbOpen) closeLightbox(); else if (drOpen) closeDrawer(); }
     else if (e.key === "Tab") { if (lbOpen) trap($("lightbox"), e); else if (drOpen) trap($("drawer"), e); }
-    else if (e.key === "/" && !lbOpen && !drOpen && !$("cn-stock-dialog").open && $("settings-sheet").hidden && $("profile-modal").hidden && document.activeElement.tagName !== "INPUT") {
-      e.preventDefault(); if(MARKET === "cn") { if($("cn-search"))$("cn-search").focus(); } else {setView("signals"); if (window.openSignalFilters) openSignalFilters();}
+    else if (e.key === "/" && !lbOpen && !drOpen && $("settings-sheet").hidden && $("profile-modal").hidden && document.activeElement.tagName !== "INPUT") {
+      e.preventDefault(); setView("signals"); if (window.openSignalFilters) openSignalFilters();
     }
   });
 
   // ---------- 启动 ----------
   syncControls();
   if (window.ChanInteractive && ChanInteractive.setMarket) ChanInteractive.setMarket(MARKET);
-  syncMarketUI();
+  document.body.dataset.market = MARKET;
+  updateMarketTexts();
   setView(location.hash.slice(1) || "signals", true);
   load();
   // 从后台恢复或网络重新连通时重新读取，不让已打开的美股页面一直停留在旧响应。
@@ -1924,13 +1887,12 @@
   function renderStatus() {
     var section = activeView === "symbols" ? "signals" : activeView, status = statusBySection[section];
     var el = document.getElementById("data-status"), names = {signals:"信号",holdings:"持仓",macro:"宏观"};
-    if(section === "research") { el.textContent="A 股周期复盘 · 盘中快照与题材归因"; return; }
     if (section === "paper") { el.textContent = "服务器自动执行 · 只读观察持仓、收益与每次决策"; return; }
     if (section === "about") { el.textContent = "评分为启发式规则，未经回测；未确认信号可能重绘。"; return; }
     if (!status) { el.textContent = "正在读取" + names[section] + "数据…"; return; }
     if (status.error) { el.textContent = names[section] + "数据暂不可用，请稍后重试；其他页面仍可查看。"; return; }
     var stamp = status.generated ? status.generated.replace("T", " ").slice(0, 19) + " UTC" : "更新时间未知";
-    var source = section === "signals" ? (status.market === "cn" ? "东方财富" : "Alpaca / IEX") : section === "holdings" ? "IBKR Flex 快照" : "宏观指标";
+    var source = section === "signals" ? "Alpaca / IEX" : section === "holdings" ? "IBKR Flex 快照" : "宏观指标";
     el.textContent = source + " · " + stamp + (section === "signals" ? " · 评分不是胜率" : "");
   }
   window.addEventListener("chan-view", function (e) { activeView = e.detail.view; renderStatus(); });

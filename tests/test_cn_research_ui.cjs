@@ -5,23 +5,32 @@ const path=require('node:path');
 const fs=require('node:fs');
 
 (async()=>{
-  const base='http://127.0.0.1:18489';
-  const server=spawn('python',['-m','uvicorn','tests.paper_fixture_server:app','--host','127.0.0.1','--port','18489','--log-level','error'],{cwd:path.resolve(__dirname,'..'),stdio:['ignore','ignore','pipe']});
-  let logs='',browser;
-  server.stderr.on('data',b=>logs+=b.toString());
+  const server=spawn("python",["-m","uvicorn","tests.paper_fixture_server:app","--host","127.0.0.1","--port","0"],
+    {cwd:path.resolve(__dirname,".."),stdio:["ignore","ignore","pipe"]});
+  let browser;
   try {
-    let ready=false;
-    for(let i=0;i<100;i++){
-      try{if((await fetch(base+'/api/cn/cockpit')).ok){ready=true;break;}}catch(_){}
-      await new Promise(resolve=>setTimeout(resolve,100));
-    }
-    assert.ok(ready,logs);
+    const base=await new Promise((resolve,reject)=>{
+      let logs="";
+      const timer=setTimeout(()=>reject(new Error(logs||"Fixture server did not start")),10000);
+      server.once("error",error=>{clearTimeout(timer);reject(error);});
+      server.once("exit",()=>{clearTimeout(timer);reject(new Error(logs));});
+      server.stderr.on("data",chunk=>{
+        logs+=chunk;
+        const url=logs.match(/Uvicorn running on (http:\/\/127\.0\.0\.1:\d+)/);
+        if(url){clearTimeout(timer);resolve(url[1]);}
+      });
+    });
     browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
     const page=await browser.newPage({viewport:{width:375,height:812},reducedMotion:'reduce'});
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
+    page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
     await page.goto(base);
-    await page.locator('[data-market="cn"]').click();
+    await page.locator(".signal-note").first().waitFor();
+    assert.equal(await page.locator("#cn-cockpit,#view-research,#cn-research-app").count(),0);
+    await page.getByRole("link",{name:"龙脊 · A股"}).click();
+    assert.equal(new URL(page.url()).pathname,"/spine");
+    assert.equal(await page.locator("#view-signals").count(),0);
     const root=page.locator('#cn-cockpit');
     await root.locator('#cockpit-module-6').waitFor();
     assert.equal(await root.locator('.cockpit-module').count(),7);
@@ -65,15 +74,15 @@ const fs=require('node:fs');
       await page.reload();
       await root.locator('#cockpit-module-6').waitFor();
       assert.ok(await selectedVisible());
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),viewport.width);
       assert.equal(await nav.isVisible(),false);
-      if(viewport.width===1280){
-        const columns=await root.locator('.cockpit-kpis').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
-        assert.equal(columns,4);
-      }
+      const columns=await root.locator('.cockpit-kpis').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
+      assert.equal(columns,viewport.width===1280?4:2);
       if(process.env.COCKPIT_SCREENSHOT_DIR){
         fs.mkdirSync(process.env.COCKPIT_SCREENSHOT_DIR,{recursive:true});
         const device=viewport.width===1280?'desktop':'mobile';
-        await page.screenshot({path:path.join(process.env.COCKPIT_SCREENSHOT_DIR,'review-'+device+'-v2.png'),fullPage:true});
+        await page.evaluate(()=>document.fonts.ready);
+        await page.screenshot({path:path.join(process.env.COCKPIT_SCREENSHOT_DIR,'spine-'+device+'.png'),fullPage:true});
       }
     }
     await root.locator('#cockpit-date').selectOption({index:22});
@@ -119,10 +128,7 @@ const fs=require('node:fs');
     await root.locator('dialog input[name=cycle_id]').fill('polish-test');
     await root.locator('dialog input[name=name]').fill('临时周期');
     await root.getByRole('button',{name:'确认',exact:true}).click();
-    await root.locator('[data-cycle=polish-test]').click();
-    await root.getByLabel('删除周期标定').check();
-    await root.getByRole('button',{name:'确认',exact:true}).click();
-    await root.locator('[data-cycle=polish-test]').waitFor({state:'detached'});
+    await root.locator("[data-cycle=polish-test]").waitFor();
     const missing='**/api/cn/cockpit?**';
     await page.route(missing,route=>route.fulfill({json:{status:'unavailable'}}),{times:1});
     await root.locator('[data-retry]').click();
@@ -134,12 +140,31 @@ const fs=require('node:fs');
     await root.locator('dialog textarea[name=note]').fill('节点承接已复核');
     await root.getByRole('button',{name:'确认',exact:true}).click();
     await root.locator('[data-edit-stock="'+code+'"]').waitFor();
+    await root.locator("select[name=phase_override]").selectOption("主升");
+    await root.locator("textarea[name=emotion]").fill("若竞价反馈收敛，则观察修复。");
     await root.locator('textarea[name=memo_text]').fill('收盘复盘');
     await root.getByRole('button',{name:'保存复盘'}).click();
     await page.waitForFunction(()=>document.querySelector('#cn-cockpit [role=status]').textContent.includes('已保存'));
     const saved=await (await fetch(base+'/api/cn/cockpit')).json();
     assert.equal(saved.decision_cockpit.daily_memo,'收盘复盘');
     assert.ok(saved.sector_details['机器人'].skeleton.some(r=>r.symbol===code&&r.note==='节点承接已复核'));
+    await page.reload();
+    await root.locator("#cockpit-module-6").waitFor();
+    assert.equal(await root.locator("textarea[name=memo_text]").inputValue(),"收盘复盘");
+    assert.equal(await root.locator("textarea[name=emotion]").inputValue(),"若竞价反馈收敛，则观察修复。");
+    assert.equal(await root.locator("select[name=phase_override]").inputValue(),"主升");
+    await root.locator('[data-sector="机器人"]').click();
+    const promoted = root.locator('.stock-card:has([data-edit-stock="'+code+'"])');
+    await promoted.getByRole("paragraph").filter({hasText:"节点承接已复核"}).waitFor();
+    await promoted.getByText("✎ 人工",{exact:true}).waitFor();
+    await root.locator("[data-auth]").click();
+    await root.locator("input[name=token]").fill("fixture-cockpit");
+    await root.getByRole("button",{name:"确认",exact:true}).click();
+    await root.locator("[data-persist=cycle-editor] summary").click();
+    await root.locator("[data-cycle=polish-test]").click();
+    await root.getByLabel("删除周期标定").check();
+    await root.getByRole("button",{name:"确认",exact:true}).click();
+    await root.locator("[data-cycle=polish-test]").waitFor({state:"detached"});
     await page.clock.install();
     let started;
     const request=new Promise(resolve=>{started=resolve;});
@@ -152,8 +177,12 @@ const fs=require('node:fs');
     await page.unroute('**/api/cn/cockpit?**');
     await page.evaluate(()=>window.dispatchEvent(new Event('online')));
     await page.waitForFunction(()=>!document.querySelector('#cn-cockpit [role=status]').textContent.includes('请求超时'));
-    await page.locator('[data-market="us"]').click();
-    assert.equal(await root.isVisible(),false);
+    await page.getByRole("link",{name:"← 返回美股"}).click();
+    await page.locator(".signal-note").first().waitFor();
+    assert.equal(await root.count(),0);
+    await page.goto(base+"/#research");
+    await page.waitForURL(base+"/spine");
+    await root.locator("#cockpit-module-6").waitFor();
     assert.deepEqual(errors,[]);
     console.log('A-share cockpit UI passed');
   } finally {
