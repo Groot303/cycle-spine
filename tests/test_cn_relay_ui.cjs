@@ -15,7 +15,7 @@ const path=require('node:path');
     page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().includes('/api/')&&r.method()!=='GET')writes.push(r.url());});
     await page.route('**/api/cn/relay*',async route=>fail?route.fulfill({status:503,body:'test outage'}):route.continue());
     await page.goto(base);await page.locator('.signal-note').first().waitFor();
-    await page.locator('[data-market="cn"]').click();await page.locator('[data-cn-theme]').first().waitFor();
+    await page.getByRole('link',{name:'龙脊 · A股'}).click();if (await page.locator('.cockpit-legacy').getAttribute('open') === null) await page.locator('.cockpit-legacy > summary').click();await page.locator('[data-cn-theme]').first().waitFor();
     await page.locator('.cn-bottom [data-cn-tab="relay"]').click();
     const app=page.locator('#cn-relay-app');await app.locator('.cn-relay-row').waitFor();
     assert.match(await app.innerText(),/机器人 · 集中开板/);assert.match(await app.innerText(),/商业航天[\s\S]*\+3只/);
@@ -48,7 +48,7 @@ const path=require('node:path');
     assert.equal(await app.locator('.cn-relay-row').count(),0,'date change never retains another day gains');
     await page.locator('#cn-date').selectOption('');await app.locator('.cn-relay-row').waitFor();
     if(process.env.SCREENSHOT_DIR){const fs=require('fs');fs.mkdirSync(process.env.SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'cn-relay-mobile.png'),fullPage:true});}
-    await page.locator('[data-market="us"]').click();await page.locator('.signal-note').first().waitFor();assert.equal(await app.isVisible(),false);
+    await page.getByRole('link',{name:'← 返回美股'}).click();await page.locator('.signal-note').first().waitFor();assert.equal(await app.isVisible(),false);
     assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
     console.log('PASS: relay events, 5/15/30 windows, sample proofs, search, two themes/four widths, pending/no-lookahead, gaps, unknown attribution, stale preservation/retry, date isolation, read-only and US return.');
   }finally{if(browser)await browser.close();server.kill('SIGTERM');}

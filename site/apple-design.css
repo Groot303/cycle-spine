@@ -41,6 +41,9 @@ button:active:not(:disabled){transform:scale(.97)}button:disabled{cursor:not-all
 .market-seg{flex:none;background:var(--surface-3);border:0;border-radius:11px;padding:3px;gap:2px}
 .mkt-btn{min-height:36px;min-width:44px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:600;color:var(--text-2)}
 .mkt-btn[aria-pressed=true]{background:var(--selection);color:var(--text);box-shadow:0 1px 4px #00000014}
+.spine-link{min-width:max-content;white-space:nowrap;text-decoration:none;background:var(--surface-3)}
+@media(min-width:1001px){.spine-link{margin-top:auto;align-self:stretch}}
+@media(max-width:1000px){.spine-link{margin-left:auto}}
 .top-actions{gap:4px;flex:none}.icon-btn{background:none;border:0;border-radius:50%;width:40px;height:44px;min-height:44px;color:var(--text-2)}
 .top-actions .icon-btn{background:var(--surface-2)}.tabs-top{display:none}.nav-caption{display:none}
 main{max-width:1120px;padding:18px 24px 40px;margin:0 auto}

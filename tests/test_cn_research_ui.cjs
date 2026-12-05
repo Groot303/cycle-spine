@@ -1,125 +1,192 @@
-/* 实际SQLite/只读API的连板研究流程。行情为明确测试夹具，不接入实盘。 */
 const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const assert=require('node:assert/strict');
 const path=require('node:path');
+const fs=require('node:fs');
+
 (async()=>{
-  const base='http://127.0.0.1:18489';
-  const server=spawn('python',['-m','uvicorn','tests.paper_fixture_server:app','--host','127.0.0.1','--port','18489','--log-level','error'],{cwd:path.resolve(__dirname,'..'),stdio:['ignore','ignore','pipe']});
-  let logs='',browser;server.stderr.on('data',b=>logs+=b.toString());
-  try{
-    let ready=false;for(let i=0;i<80;i++){try{if((await fetch(base+'/api/cn/research')).ok){ready=true;break;}}catch(_){}await new Promise(r=>setTimeout(r,100));}
-    assert.ok(ready,logs);
-    browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
-    const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
-    const page=await context.newPage(),errors=[],legacy=[],writes=[];
-    page.on('pageerror',e=>errors.push(e.message));
-    page.on('request',r=>{if(/signals_cn|charts_cn|img_cn/.test(r.url()))legacy.push(r.url());if(r.url().includes('/api/')&&r.method()!=='GET')writes.push(r.url());});
-    await page.goto(base);await page.locator('.signal-note').first().waitFor();
-    await page.locator('[data-market="cn"]').click();await page.locator('[data-cn-theme]').first().waitFor();
-    assert.match(await page.locator('#cn-date-note').innerText(),/2026-10-29/);
-    assert.equal(await page.locator('#view-signals').isVisible(),false);
-    assert.equal(await page.locator('.tabs-bottom').isVisible(),false);
-    assert.equal(await page.locator('.cn-bottom').isVisible(),true);
-    await page.locator('[data-cn-theme]').first().click();
-    await page.locator('[data-cn-stock="000559"]').click();
-    await page.locator('#cn-stock-dialog').waitFor({state:'visible'});
-    assert.match(await page.locator('#cn-stock-body').innerText(),/机器人/);
-    assert.match(await page.locator('#cn-stock-body').innerText(),/汽车零部件/);
-    assert.match(await page.locator('#cn-stock-body').innerText(),/网站首次观察/);
-    assert.match(await page.locator('#cn-stock-body').innerText(),/09:30:01/);
-    await page.locator('#cn-stock-body [data-cn-watch]').click();
-    await page.keyboard.press('Escape');await page.locator('#cn-stock-dialog').waitFor({state:'hidden'});
-    await page.waitForFunction(()=>document.body.style.overflow==='');
-    assert.equal(await page.evaluate(()=>document.activeElement.dataset.cnStock),'000559','focus returns after underlying watch rows rerender');
-    await page.locator('.cn-bottom [data-cn-tab="watch"]').click();
-    assert.match(await page.locator('#cn-content').innerText(),/000559/);
-    await page.reload();await page.locator('[data-cn-theme]').first().waitFor();
-    await page.locator('.cn-bottom [data-cn-tab="watch"]').click();
-    assert.equal(await page.locator('#cn-content [data-cn-stock]').count(),1,'watchlist survives reload');
-    await page.locator('.cn-bottom [data-cn-tab="ladder"]').click();
-    await page.locator('[data-cn-height="3"]').click();
-    assert.equal(await page.locator('#cn-content [data-cn-stock]').count(),1);
-    assert.match(await page.locator('#cn-content').innerText(),/002050/);
-    await page.locator('#cn-search').fill('000559');
-    assert.equal(await page.locator('#cn-content [data-cn-stock]').count(),0);
-    await page.locator('[data-cn-height="0"]').click();assert.equal(await page.locator('#cn-content [data-cn-stock]').count(),1);
-    await page.locator('#cn-search').fill('');
-    // 专用显示夹具：同题材的首/二/三板，另一题材的六板，以及归因未知。
-    const ladderPage=await context.newPage();ladderPage.on('pageerror',e=>errors.push(e.message));
-    await ladderPage.route('**/api/cn/research*',async route=>{
-      const snapshot=await (await route.fetch()).json(),baseStock=snapshot.pools.up[0];
-      snapshot.pools.up=[
-        [1,'000101','机器人首板','robot','机器人'],[2,'000102','机器人二板','robot','机器人'],[3,'000103','机器人三板','robot','机器人'],
-        [6,'000106','航天六板','space','商业航天'],[1,'000107','归因待核验',null,null]
-      ].map(([boards,code,name,id,theme])=>({...baseStock,boards,code,name,theme:id?{id,name:theme}:null,concepts:[],state:'sealed'}));
-      await route.fulfill({json:snapshot});
+  const server=spawn("python",["-m","uvicorn","tests.paper_fixture_server:app","--host","127.0.0.1","--port","0"],
+    {cwd:path.resolve(__dirname,".."),stdio:["ignore","ignore","pipe"]});
+  let browser;
+  try {
+    const base=await new Promise((resolve,reject)=>{
+      let logs="";
+      const timer=setTimeout(()=>reject(new Error(logs||"Fixture server did not start")),10000);
+      server.once("error",error=>{clearTimeout(timer);reject(error);});
+      server.once("exit",()=>{clearTimeout(timer);reject(new Error(logs));});
+      server.stderr.on("data",chunk=>{
+        logs+=chunk;
+        const url=logs.match(/Uvicorn running on (http:\/\/127\.0\.0\.1:\d+)/);
+        if(url){clearTimeout(timer);resolve(url[1]);}
+      });
     });
-    await ladderPage.goto(base);await ladderPage.locator('[data-cn-theme]').first().waitFor();
-    await ladderPage.locator('.cn-bottom [data-cn-tab="ladder"]').click();
-    const robot=ladderPage.locator('[data-cn-ladder-theme="robot"]');
-    for(const [n,code] of [[1,'000101'],[2,'000102'],[3,'000103']]){
-      assert.equal(await robot.locator('[data-cn-ladder-height="'+n+'"] [data-cn-stock="'+code+'"]').count(),1,'stock appears in its theme and actual board level');
-    }
-    assert.equal(await ladderPage.locator('[data-cn-ladder-theme]').last().getAttribute('data-cn-ladder-theme'),'unclassified');
-    await ladderPage.locator('#cn-ladder-theme').selectOption('robot');assert.equal(await ladderPage.locator('[data-cn-ladder-theme]').count(),1);
-    await ladderPage.locator('[data-cn-height="2"]').click();assert.equal(await robot.locator('[data-cn-stock]').count(),1);
-    assert.match(await robot.innerText(),/机器人二板/);
-    await ladderPage.locator('#cn-search').fill('航天');assert.equal(await ladderPage.locator('[data-cn-stock]').count(),0);
-    await ladderPage.locator('#cn-search').fill('');await ladderPage.locator('#cn-ladder-theme').selectOption('');
-    await ladderPage.locator('[data-cn-height="5"]').click();
-    assert.match(await ladderPage.locator('[data-cn-ladder-height="6"]').innerText(),/6板[\s\S]*航天六板/);
-    await ladderPage.locator('[data-cn-height="0"]').click();
-    for(const width of [320,390,768,1440]){
-      await ladderPage.setViewportSize({width,height:844});
-      assert.equal(await ladderPage.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'theme ladder fits '+width);
-    }
-    if(process.env.SCREENSHOT_DIR){const fs=require('fs');fs.mkdirSync(process.env.SCREENSHOT_DIR,{recursive:true});await ladderPage.setViewportSize({width:390,height:844});await ladderPage.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'cn-theme-ladder-mobile.png'),fullPage:true});}
-    await ladderPage.close();
-    await page.locator('.cn-bottom [data-cn-tab="previous"]').click();
-    assert.match(await page.locator('#cn-content').innerText(),/昨日 1板/);
-    assert.match(await page.locator('#cn-content').innerText(),/50.0%/);
-    await page.locator('#cn-date').selectOption('2026-10-28');
-    await page.waitForFunction(()=>document.getElementById('cn-status').textContent.includes('历史采集快照'));
-    assert.match(await page.locator('#cn-date-note').innerText(),/2026-10-28/);
-    await page.locator('#cn-date').selectOption('');
-    await page.waitForFunction(()=>document.getElementById('cn-date-note').textContent.includes('2026-10-29'));
-    await fetch(base+'/test/cn-open',{method:'POST'});await page.locator('#cn-refresh').click();
-    await page.locator('.cn-bottom [data-cn-tab="broken"]').click();
-    await page.waitForFunction(()=>document.getElementById('cn-content').textContent.includes('观察到开板'));
-    await fetch(base+'/test/cn-reseal',{method:'POST'});await page.locator('#cn-refresh').click();
-    await page.waitForFunction(()=>document.getElementById('cn-content').textContent.includes('观察到回封'));
-    await fetch(base+'/test/cn-attribution-gap',{method:'POST'});await page.locator('#cn-refresh').click();
-    await page.locator('.cn-bottom [data-cn-tab="themes"]').click();
-    await page.waitForFunction(()=>document.getElementById('cn-content').textContent.includes('≥1 炸板'));
-    assert.match(await page.locator('#cn-content').innerText(),/待补全不表示零/);
-    assert.match(await page.locator('[data-cn-theme="unclassified"]').innerText(),/1 炸板待归因/);
-    await fetch(base+'/test/cn-attribution-gap?known=false',{method:'POST'});await page.locator('#cn-refresh').click();
-    await page.waitForFunction(()=>document.getElementById('cn-content').textContent.includes('炸板归因 0 / 1'));
-    const classified=page.locator('[data-cn-theme]:not([data-cn-theme="unclassified"])');
-    assert.match(await classified.innerText(),/炸板待补全/);
-    assert.doesNotMatch(await classified.innerText(),/0 炸板/,'unclassified broken stock must not imply every theme has zero failures');
-    for(const theme of ['light','dark']){
-      await page.evaluate(value=>document.documentElement.dataset.theme=value,theme);
-      for(const width of [320,390,768,1440]){
-        await page.setViewportSize({width,height:844});
-        for(const tab of ['themes','ladder','broken','previous','watch']){
-          await page.locator((width>760?'.cn-tabs':'.cn-bottom')+' [data-cn-tab="'+tab+'"]').click();
-          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${theme} ${width} ${tab} overflow`);
-          assert.equal(await page.locator('h1:visible').count(),1);
-        }
+    browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
+    const page=await browser.newPage({viewport:{width:375,height:812},reducedMotion:'reduce'});
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
+    await page.goto(base);
+    await page.locator(".signal-note").first().waitFor();
+    assert.equal(await page.locator("#cn-cockpit,#view-research,#cn-research-app").count(),0);
+    await page.getByRole("link",{name:"龙脊 · A股"}).click();
+    assert.equal(new URL(page.url()).pathname,"/spine");
+    assert.equal(await page.locator("#view-signals").count(),0);
+    const root=page.locator('#cn-cockpit');
+    await root.locator('#cockpit-module-6').waitFor();
+    assert.equal(await root.locator('.cockpit-module').count(),7);
+    assert.equal(await root.locator('[data-cockpit-date]').count(),22);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+    const overlaps=await root.locator('.cockpit-kpis > div,.cockpit-sector').evaluateAll(cards=>cards.some(card=>{
+      const [label,value]=[...card.children].map(el=>el.getBoundingClientRect());
+      return label&&value&&label.bottom>value.top+1;
+    }));
+    assert.equal(overlaps,false,'mobile labels and values occupy distinct rows');
+    const nav=page.locator('.cn-bottom');
+    assert.equal(await nav.isVisible(),false);
+    await page.locator('.cockpit-legacy > summary').click();
+    assert.equal(await nav.isVisible(),true);
+    assert.equal(await nav.evaluate(el=>getComputedStyle(el).position),'static');
+    await page.locator('.cockpit-legacy > summary').click();
+    assert.equal(await nav.isVisible(),false);
+
+    await root.locator('#cockpit-module-1').scrollIntoViewIfNeeded();
+    const selectedVisible=()=>root.locator('[aria-current=date]').evaluate(el=>{
+      const column=el.getBoundingClientRect(), frame=el.closest('.cockpit-panorama-scroll').getBoundingClientRect();
+      return column.left>=frame.left-1 && column.right<=frame.right+1;
+    });
+    assert.ok(await selectedVisible(),'latest date starts inside mobile viewport');
+    assert.ok(await root.locator('.cockpit-panorama-scroll').evaluate(el=>el.scrollLeft>0));
+    assert.ok(await root.locator('[data-chart-date="2026-10-29"] rect:has(title)').first().evaluate(el=>{
+      const rect=el.getBoundingClientRect();
+      const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+      return hit===el;
+    }), 'tide bar retains the pointer and tooltip');
+    assert.ok(await root.locator('.cockpit-chart-label rect').count());
+    assert.match(await root.locator('.cockpit-track-note').innerText(),/15:00:00/);
+    assert.equal(await root.locator('.cockpit-sync-events > article:visible').count(),4);
+    const extra=root.locator('[data-persist=sync-events]');
+    await extra.locator('summary').click();
+    assert.ok(await extra.locator('article:visible').count()>0);
+    await extra.locator('summary').click();
+
+    for(const viewport of [{width:1280,height:900},{width:375,height:812}]){
+      await page.setViewportSize(viewport);
+      await page.reload();
+      await root.locator('#cockpit-module-6').waitFor();
+      assert.ok(await selectedVisible());
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),viewport.width);
+      assert.equal(await nav.isVisible(),false);
+      const columns=await root.locator('.cockpit-kpis').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
+      assert.equal(columns,viewport.width===1280?4:2);
+      if(process.env.COCKPIT_SCREENSHOT_DIR){
+        fs.mkdirSync(process.env.COCKPIT_SCREENSHOT_DIR,{recursive:true});
+        const device=viewport.width===1280?'desktop':'mobile';
+        await page.evaluate(()=>document.fonts.ready);
+        await page.screenshot({path:path.join(process.env.COCKPIT_SCREENSHOT_DIR,'spine-'+device+'.png'),fullPage:true});
       }
     }
-    await page.setViewportSize({width:390,height:844});
-    await fetch(base+'/test/cn-offline',{method:'POST'});await page.locator('#cn-refresh').click();
-    await page.waitForFunction(()=>document.getElementById('cn-status').textContent.includes('数据过期'));
-    await page.locator('.cn-bottom [data-cn-tab="themes"]').click();assert.equal(await page.locator('[data-cn-theme]').count(),2,'last snapshot stays explicitly stale');
-    if(process.env.SCREENSHOT_DIR){const fs=require('fs');fs.mkdirSync(process.env.SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'cn-research-mobile.png'),fullPage:true});}
-    await page.locator('[data-market="us"]').click();await page.locator('.signal-note').first().waitFor();
-    assert.equal(await page.locator('#view-research').isVisible(),false);
-    assert.equal(await page.locator('.cn-bottom').isVisible(),false);
-    assert.match(await page.locator('#data-status').innerText(),/Alpaca/);
-    assert.deepEqual(legacy,[],'CN research never fetches retired signals or charts');assert.deepEqual(writes,[],'browser is read-only');assert.deepEqual(errors,[]);
-    console.log('PASS: CN themes, ladder, industry/attribution details, watch persistence, history, observed open/reseal, stale-data preservation, two themes, responsive widths, no legacy CN or trading requests, US return.');
-  }finally{if(browser)await browser.close();server.kill('SIGTERM');}
+    await root.locator('#cockpit-date').selectOption({index:22});
+    await root.locator('.cockpit-date-column[aria-current=date]:first-child').waitFor();
+    assert.ok(await selectedVisible(),'selector reveals a date outside the previous viewport');
+    await root.locator('#cockpit-date').selectOption('');
+    await root.locator('.cockpit-wide').waitFor();
+
+    const wide=root.locator('.cockpit-panorama');
+    assert.ok((await wide.boundingBox()).width>=960);
+    await root.locator('[data-cockpit-date="2026-10-28"]').click();
+    await root.locator('#cockpit-module-3').getByText('缺少足够的真实盘中分钟快照').waitFor();
+    await root.locator('#cockpit-date').selectOption('');
+    await root.locator('.cockpit-wide').waitFor();
+    await page.route('**/api/cn/cockpit?**',async route=>{
+      const response=await route.fetch();
+      const halfDay=await response.json();
+      for(const track of halfDay.intraday_sector_tracks.tracks){
+        track.points=track.points.filter(point=>point.time<='11:30:00');
+      }
+      await route.fulfill({json:halfDay});
+    },{times:1});
+    await root.locator('[data-retry]').click();
+    await root.getByText('底色为已采集时段 · 最新采样 11:30:00').waitFor();
+    assert.equal(await root.locator('.cockpit-track-window').count(),1);
+    await root.locator('[data-retry]').click();
+    await root.getByText('底色为已采集时段 · 最新采样 15:00:00').waitFor();
+    await root.locator('[data-sector="半导体"]').click();
+    await root.locator('#cockpit-module-4').getByRole('heading',{name:'半导体',exact:true}).waitFor();
+    await root.locator('[data-sector="机器人"]').click();
+    await root.getByText('轨迹',{exact:true}).first().click();
+    await root.locator('[data-persist^="life-"][open] table').first().waitFor();
+    for(const group of ['early','midday','late']){
+      await root.locator('[data-persist="crowd-'+group+'"] summary').click();
+      assert.equal(await root.locator('[data-persist="crowd-'+group+'"][open]').count(),1);
+    }
+    await root.locator('[data-auth]').click();
+    await root.locator('input[name=token]').fill('fixture-cockpit');
+    await root.getByRole('button',{name:'确认',exact:true}).click();
+    await root.getByRole('button',{name:'✎ 人工标定已解锁'}).waitFor();
+    await root.locator('[data-persist=cycle-editor] summary').click();
+    await root.getByRole('button',{name:'新增周期'}).click();
+    await root.locator('dialog input[name=cycle_id]').fill('polish-test');
+    await root.locator('dialog input[name=name]').fill('临时周期');
+    await root.getByRole('button',{name:'确认',exact:true}).click();
+    await root.locator("[data-cycle=polish-test]").waitFor();
+    const missing='**/api/cn/cockpit?**';
+    await page.route(missing,route=>route.fulfill({json:{status:'unavailable'}}),{times:1});
+    await root.locator('[data-retry]').click();
+    await page.waitForFunction(()=>document.querySelector('#cn-cockpit [role=status]').textContent.includes('当前没有可用的复盘快照'));
+    assert.equal(await root.locator('.cockpit-module').count(),7);
+    const promote=root.locator('[data-persist="crowd-early"] [data-promote]').first();
+    const code=await promote.getAttribute('data-promote');
+    await promote.click();
+    await root.locator('dialog textarea[name=note]').fill('节点承接已复核');
+    await root.getByRole('button',{name:'确认',exact:true}).click();
+    await root.locator('[data-edit-stock="'+code+'"]').waitFor();
+    await root.locator("select[name=phase_override]").selectOption("主升");
+    await root.locator("textarea[name=emotion]").fill("若竞价反馈收敛，则观察修复。");
+    await root.locator('textarea[name=memo_text]').fill('收盘复盘');
+    await root.getByRole('button',{name:'保存复盘'}).click();
+    await page.waitForFunction(()=>document.querySelector('#cn-cockpit [role=status]').textContent.includes('已保存'));
+    const saved=await (await fetch(base+'/api/cn/cockpit')).json();
+    assert.equal(saved.decision_cockpit.daily_memo,'收盘复盘');
+    assert.ok(saved.sector_details['机器人'].skeleton.some(r=>r.symbol===code&&r.note==='节点承接已复核'));
+    await page.reload();
+    await root.locator("#cockpit-module-6").waitFor();
+    assert.equal(await root.locator("textarea[name=memo_text]").inputValue(),"收盘复盘");
+    assert.equal(await root.locator("textarea[name=emotion]").inputValue(),"若竞价反馈收敛，则观察修复。");
+    assert.equal(await root.locator("select[name=phase_override]").inputValue(),"主升");
+    await root.locator('[data-sector="机器人"]').click();
+    const promoted = root.locator('.stock-card:has([data-edit-stock="'+code+'"])');
+    await promoted.getByRole("paragraph").filter({hasText:"节点承接已复核"}).waitFor();
+    await promoted.getByText("✎ 人工",{exact:true}).waitFor();
+    await root.locator("[data-auth]").click();
+    await root.locator("input[name=token]").fill("fixture-cockpit");
+    await root.getByRole("button",{name:"确认",exact:true}).click();
+    await root.locator("[data-persist=cycle-editor] summary").click();
+    await root.locator("[data-cycle=polish-test]").click();
+    await root.getByLabel("删除周期标定").check();
+    await root.getByRole("button",{name:"确认",exact:true}).click();
+    await root.locator("[data-cycle=polish-test]").waitFor({state:"detached"});
+    await page.clock.install();
+    let started;
+    const request=new Promise(resolve=>{started=resolve;});
+    await page.route('**/api/cn/cockpit?**',()=>{started();return new Promise(()=>{});});
+    await root.locator('[data-retry]').click();
+    await request;
+    await page.clock.runFor(15010);
+    await page.waitForFunction(()=>/请求超时.*保留上次快照/.test(document.querySelector('#cn-cockpit [role=status]').textContent));
+    assert.equal(await root.locator('.cockpit-module').count(),7);
+    await page.unroute('**/api/cn/cockpit?**');
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await page.waitForFunction(()=>!document.querySelector('#cn-cockpit [role=status]').textContent.includes('请求超时'));
+    await page.getByRole("link",{name:"← 返回美股"}).click();
+    await page.locator(".signal-note").first().waitFor();
+    assert.equal(await root.count(),0);
+    await page.goto(base+"/#research");
+    await page.waitForURL(base+"/spine");
+    await root.locator("#cockpit-module-6").waitFor();
+    assert.deepEqual(errors,[]);
+    console.log('A-share cockpit UI passed');
+  } finally {
+    await browser?.close();
+    server.kill();
+  }
 })().catch(error=>{console.error(error);process.exitCode=1;});

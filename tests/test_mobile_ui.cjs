@@ -27,7 +27,6 @@ const positions = {generated, positions:[{symbol:'NVDA',currency:'USD',qty:10,co
       if (name === '/api/macro') return route.fulfill({json:macro});
       let file = name === '/' ? 'index.html' : name.slice(1);
       if (name === '/api/signals') return route.fulfill({json:usSnapshot});
-      else if (name === '/api/cn/research') return route.fulfill({json:{schema:'cn-limitup-research-v1',market:'cn',mode:'research_only',status:'unavailable',trade_date:'2026-10-29',error:'测试环境暂无行情',sources:{},pools:{},themes:[],progression:[],events:[],available_dates:[]}});
       else if (name.startsWith('/api/charts')) file = 'data/' + name.slice('/api/'.length);
       if (slowNvda && name === '/api/charts/NVDA.json') await new Promise(resolve=>setTimeout(resolve,150));
       const resolved = path.resolve(site,file);
@@ -89,7 +88,8 @@ const positions = {generated, positions:[{symbol:'NVDA',currency:'USD',qty:10,co
     });
     await page.waitForFunction(() => {
       const chart = window.chartInstances.at(-1);
-      return chart && chart.timeScale().getVisibleLogicalRange();
+      const range = chart?.timeScale().getVisibleLogicalRange();
+      return range && range.to - range.from >= 78 && range.to - range.from <= 85;
     });
     const recentBars = await visibleBars();
     assert.ok(recentBars >= 78 && recentBars <= 85,`mobile recent view shows ${recentBars} bars`);
@@ -158,17 +158,12 @@ const positions = {generated, positions:[{symbol:'NVDA',currency:'USD',qty:10,co
     await page.locator('#btn-filters').click();
     await page.locator('#f-reset').click();
     await page.locator('#filter-apply').click();
-    await page.locator('[data-market="cn"]').click();
-    await page.locator('#cn-research-app h1').waitFor();
-    assert.match(await page.locator('#data-status').innerText(),/连板研究/);
-    assert.equal(await page.locator('#view-signals').isVisible(),false);
-    assert.equal(await page.locator('#cn-search').isVisible(),true);
-    await page.locator('[data-market="us"]').click();
-    await page.waitForFunction(()=>document.getElementById('data-status').textContent.includes('Alpaca'));
+    assert.equal(await page.getByRole("link",{name:"龙脊 · A股"}).getAttribute("href"),"/spine");
+    assert.equal(await page.locator("#cn-cockpit,#view-research,#cn-research-app").count(),0);
     // 手机到桌面时不能遗留遮罩或滚动锁。
     await page.locator('#btn-filters').click();
     await page.setViewportSize({width:1440,height:1000});
-    assert.equal(await page.locator('#filter-backdrop').isVisible(),false);
+    await page.locator('#filter-backdrop').waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>document.body.style.overflow),'');
     for (const width of [320,375,390,430,768,900,1024,1440]) {
       await page.setViewportSize({width,height:844});

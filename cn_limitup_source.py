@@ -95,7 +95,8 @@ def normalize_pool(payload,kind,day):
             state={'up':'sealed','broken':'broken','previous':'previous','down':'down'}[kind],
             boards=count,yesterday_boards=integer(raw.get('ylbc')) if kind=='previous' else None,
             seal_amount=number(raw.get('fund')) if kind in ('up','down') else None,
-            open_count=integer(raw.get('zbc')) if kind in ('up','broken') else None,
+            open_count=integer(raw.get('oc') if kind=='down' else raw.get('zbc')) if kind in ('up','broken','down') else None,
+            break_time=seal_time(raw.get('zbt')) if kind=='broken' else None,
             first_seal=seal_time(raw.get('fbt')),last_seal=seal_time(raw.get('lbt')),
             turnover_pct=number(raw.get('hs')),amount=number(raw.get('amount')),
             industry=raw.get('hybk') if isinstance(raw.get('hybk'),str) else None,
@@ -150,7 +151,97 @@ class PublicLimitupSource:
         return dict(key=key,started_at=started,received_at=self.clock().isoformat(),payload=json.loads(raw))
 
     def fetch(self,day):
-        keys=list(POOL_PATHS)+['attribution'+str(i) for i in range(1,6)]
+        return self.fetch_keys(day, list(POOL_PATHS)+['attribution'+str(i) for i in range(1,6)])
+
+    def fetch_history(self, day):
+        return self.fetch_keys(day, list(POOL_PATHS))
+
+    def quote_json(self, host, path, **params):
+        url=f'https://{host}.eastmoney.com/api/qt/{path}?'+urllib.parse.urlencode(params)
+        req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0','Referer':'https://quote.eastmoney.com/'})
+        with urllib.request.urlopen(req,timeout=5) as response:
+            raw=response.read(1048577)
+        if len(raw)>1048576:
+            raise ValueError('行情响应超出限制')
+        return json.loads(raw)['data']
+
+    def historical_market(self, day):
+        def bars(secid):
+            try:
+                data=self.quote_json('push2his','stock/kline/get',secid=secid,klt=101,fqt=0,
+                                     end=day.replace('-',''),lmt=2,fields1='f1,f2,f3',
+                                     fields2='f51,f52,f53,f54,f55,f56,f57,f58,f59')
+                rows=[r.split(',') for r in data['klines']]
+                return rows if rows and rows[-1][0]==day else []
+            except (ValueError,KeyError,TypeError,OSError):
+                return []
+        keys={'上证':'1.000001','深证综指':'0.399106','北证50':'0.899050','创业板':'0.399006','中证1000':'1.000852'}
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            result=dict(zip(keys,executor.map(bars,keys.values())))
+        index_pct={name:float(result[name][-1][8]) for name in ('上证','创业板','中证1000') if result[name]}
+        exchanges=[result[name] for name in ('上证','深证综指','北证50')]
+        volumes=[sum(float(rows[-offset][6]) for rows in exchanges)/1e12
+                 if all(len(rows)>=offset for rows in exchanges) else None for offset in (1,2)]
+        return dict(indices=index_pct,market_volume_trillion=volumes[0],
+                    market_volume_delta=volumes[0]-volumes[1] if None not in volumes else None,
+                    volume_basis='东财指数日线成交额汇总（各指数供应商口径）')
+
+    def market_quotes(self, day):
+        indices={'1.000001':'上证','0.399006':'创业板','1.000852':'中证1000',
+                 '0.399106':'深证综指','0.899050':'北证50','1.000688':'科创50'}
+        records=self.quote_json('push2','ulist.np/get',secids=','.join(indices),fields='f3,f6,f12,f13,f124',fltt=2)['diff']
+        if isinstance(records,dict):
+            records=records.values()
+        rows={}
+        for r in records:
+            stamp=number(r.get('f124'))
+            if not stamp or datetime.fromtimestamp(stamp,SH).date().isoformat()!=day:
+                continue
+            rows[f"{r['f13']}.{r['f12']}"]=r
+        volumes=[number(rows.get(key,{}).get('f6')) for key in ('1.000001','0.399106','0.899050')]
+        changes={label:number(rows.get(key,{}).get('f3'),minimum=-100) for key,label in indices.items()
+                 if key in ('1.000001','0.399006','1.000852')}
+        return dict(indices={k:v for k,v in changes.items() if v is not None},
+                    sz_pct=number(rows.get('0.399106',{}).get('f3'),minimum=-100),
+                    star_pct=number(rows.get('1.000688',{}).get('f3'),minimum=-100),
+                    market_volume_trillion=sum(volumes)/1e12 if all(v is not None for v in volumes) else None,
+                    volume_basis='东财上证综指、深证综指、北证50行情成交额汇总（各指数供应商口径）')
+
+    def active_quotes(self, day):
+        records=self.quote_json('push2','clist/get',fs='m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048',
+            fid='f3',po=1,pn=1,pz=100,fields='f2,f3,f6,f8,f12,f14,f124',fltt=2)['diff']
+        if isinstance(records,dict):
+            records=records.values()
+        rows=[]
+        for r in records:
+            change=number(r.get('f3'),minimum=5)
+            price=number(r.get('f2'));amount=number(r.get('f6'))
+            stamp=number(r.get('f124'));code=r.get('f12')
+            if (None in (change,price,amount) or not stamp
+                    or not isinstance(code,str) or not re.fullmatch(r'[0-9]{6}',code)
+                    or datetime.fromtimestamp(stamp,SH).date().isoformat()!=day):
+                continue
+            rows.append(dict(code=code,name=str(r.get('f14',code)),change_pct=change,price=price,amount=amount,
+                             turnover_pct=number(r.get('f8')),quote_at=datetime.fromtimestamp(stamp,SH).isoformat()))
+        return sorted(rows,key=lambda row:-row['amount'])[:40]
+
+    def supplements(self, day):
+        def load(method):
+            try:
+                return method(day), {'status':'ok','source':'eastmoney','observed_at':self.clock().isoformat()}
+            except Exception as exc:
+                return None, {'status':'error','source':'eastmoney','error':type(exc).__name__}
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            market, active=executor.map(load,(self.market_quotes,self.active_quotes))
+        return market,active
+
+    def close_series(self, secid, day, adjustment=0):
+        data=self.quote_json('push2his','stock/kline/get',secid=secid,klt=101,fqt=adjustment,
+                             end=day.replace('-',''),lmt=31,fields1='f1,f2,f3',fields2='f51,f52,f53')
+        return {d:float(close) for d,_,close in (row.split(',') for row in data['klines']) if d<=day and float(close)>0}
+
+
+    def fetch_keys(self, day, keys):
         def fetch_one(key):
             try:return self.request(key,day)
             except Exception as exc:return dict(key=key,received_at=self.clock().isoformat(),error='来源请求失败：'+type(exc).__name__)

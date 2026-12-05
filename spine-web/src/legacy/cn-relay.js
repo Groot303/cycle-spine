@@ -1,3 +1,4 @@
+import { getJSON } from "../api/cockpitClient";
 /* 题材接力：只读实际分钟证据，未完成窗口不预填结果，缺失不当作零。 */
 (function(){
   'use strict';
@@ -5,7 +6,7 @@
   const clock=v=>v?new Date(v).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—';
   const signed=v=>v==null?'—':(v>0?'+':'')+v;
   let host=null,day='',snapshotKey='',query='',payload=null,selection='',minutes=15,error='',busy=false,serial=0,lastRead=0;
-  const alive=()=>host?.isConnected && document.body.dataset.market==='cn';
+  const alive=()=>host?.isConnected && host.closest('details.cockpit-legacy')?.open;
   const names={pending:'观察中',complete:'已完成',incomplete:'快照不足',session_break:'跨休市不可比'};
   function proofs(group){
     const labels={gained:'净增封板名单',lost:'净减封板名单',new_seen:'窗口新见封板',resealed:'观察到回封',opened:'观察到开板',pool_exits:'观察到离池'};
@@ -43,7 +44,7 @@
     if(!alive()||busy||(!force&&payload&&Date.now()-lastRead<25000))return;
     busy=true;lastRead=Date.now();const token=++serial,requestedDay=day;
     try{
-      const result=await window.ChanData.getJSON('/api/cn/relay?date='+encodeURIComponent(requestedDay),{httpError:()=> '接力快照读取失败。'});
+      const result=await getJSON('/api/cn/relay?date='+encodeURIComponent(requestedDay),{httpError:()=> '接力快照读取失败。'});
       if(result.schema!=='cn-theme-relay-v1'||result.trade_date!==requestedDay)throw new Error('接力数据格式或交易日不匹配。');
       if(token===serial&&alive()){payload=result;error='';render();}
     }catch(ex){if(token===serial&&alive()){error=ex.message;render();}}
@@ -64,6 +65,5 @@
     if(e.target.closest('[data-relay-retry]')||e.target.closest('#cn-refresh'))load(true);
   });
   document.addEventListener('change',e=>{if(alive()&&e.target.id==='cn-relay-event'){selection=e.target.value;render();document.getElementById('cn-relay-event')?.focus();}});
-  window.addEventListener('chan-market',e=>{if(e.detail?.market!=='cn')window.CNRelay.deactivate();});
   window.addEventListener('online',()=>load(true));
 })();
