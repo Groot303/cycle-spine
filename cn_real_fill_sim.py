@@ -81,7 +81,7 @@ class RetailAccount:
             blocked = queue_block(bar, up, kind in ("turnover_board","overnight_board"))
             if blocked:
                 return blocked
-        price = min(high, up, cents(raw * (1 + p.slippage_bps / 10000)))
+        price = min(up, cents(raw * (1 + p.slippage_bps / 10000)))
         equity = self.equity()
         factor = .5 if self.losses >= 2 else 1.
         budget = min(equity * p.max_single_weight * factor, self.cash,
@@ -111,7 +111,7 @@ class RetailAccount:
             pos["locked"] = True
             return "HELD_LOCKED_LIMIT_DOWN"
         raw = bar["open"] if pos["locked"] else min(bar["open"], pos["stop"])
-        price = max(0 if self.frictionless else down, bar["low"], cents(raw * (1 - self.profile.slippage_bps / 10000)))
+        price = max(0 if self.frictionless else down, cents(raw * (1 - self.profile.slippage_bps / 10000)))
         amount = price * pos["shares"]
         fee = self.profile.fee(amount, sell=True)
         pnl = cents(amount - fee - pos["cost"])

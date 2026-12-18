@@ -183,6 +183,8 @@ def main():
         rating = "DISABLED_NEGATIVE_EV" if real["total_return"] < 0 else ("ACTIVE" if real["closed"] >= 30 and real["max_drawdown"] <= .15 else "WATCH")
         if strategy==STRATEGIES[3] and rating=="ACTIVE":
             rating="WATCH"
+        if strategy=="S3_AUCTION_WEAK_TO_STRONG":
+            rating="LEGACY_WATCH"
         report["strategies"][strategy] = dict(naive_metrics=naive, real_fill_metrics=real, rating=rating)
     Path("docs/cn-backtest-baseline.json").write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n")
 
