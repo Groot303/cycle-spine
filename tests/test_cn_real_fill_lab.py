@@ -131,5 +131,5 @@ class AuditRegression(unittest.TestCase):
         self.assertEqual(price_limits("689001",10,True),(8,12))
         self.assertEqual(price_limits("920001",10,True),(7,13))
         account=RetailAccount()
-        bar=dict(open=10.9,high=11,low=10.8,close=11,prev_close=10,turnover_pct=None)
+        bar=dict(open=10.9,high=11,low=10.86,close=11,prev_close=10,turnover_pct=None)
         self.assertEqual(account.buy("600000","01",bar,dict(kind="turnover_board")),"UNFILLED_FAST_BOARD")

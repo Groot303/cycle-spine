@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import mean
 from collections import Counter
-from cn_real_fill_sim import RetailAccount, RetailAccountProfile
+from cn_real_fill_sim import RetailAccount, RetailAccountProfile, price_limits, queue_block
 from cn_strategies import STRATEGIES, candidate
 
 CACHE = Path(tempfile.gettempdir()) / "cycle-spine-raw-300"
@@ -81,6 +81,7 @@ def simulate(data, dates, lights, strategy, naive):
     profile = RetailAccountProfile(min_commission=0, commission_rate=0, stamp_duty_sell=0,
                                    slippage_bps=0) if naive else RetailAccountProfile()
     account = RetailAccount(profile, frictionless=naive)
+    market_touches = market_misses = 0
     guards = 0
     counts = {}
     index = {code: {b["date"]: i for i, b in enumerate(rows)} for code, rows in data.items()}
@@ -107,6 +108,12 @@ def simulate(data, dates, lights, strategy, naive):
             sig = candidate(code, rows[max(0,i-20):i], strategy, lights[day])
             if not sig:
                 continue
+            bar = rows[i]
+            if sig["kind"] in ("turnover_board","overnight_board") and not abnormal(code,bar):
+                up=price_limits(code,bar["prev_close"],bar.get("st", False))[1]
+                if bar["high"]>=up:
+                    market_touches+=1
+                    market_misses+=int(queue_block(bar,up,True) is not None)
             if code in held or sold_today:
                 counts["UNFILLED_ACCOUNT"]=counts.get("UNFILLED_ACCOUNT",0)+1
                 continue
@@ -130,7 +137,8 @@ def simulate(data, dates, lights, strategy, naive):
     filled=counts.get("FILLED",0)
     skipped=counts.get("UNFILLED_ACCOUNT",0)
     eligible=sum(counts.values())-skipped
-    return dict(ex_dividend_guard=guards,account_skipped=skipped,
+    return dict(market_board_touches=market_touches, market_queue_misses=market_misses,
+                market_one_word_rate=market_misses/market_touches if market_touches else None,ex_dividend_guard=guards,account_skipped=skipped,
                 trigger_rate=(eligible-counts.get("UNFILLED_NO_TRIGGER",0)-counts.get("UNFILLED_OUT_OF_BAND",0))/eligible if eligible else None,
                 executable_fill_rate=filled/(filled+missed) if filled+missed else None,
                 one_word_miss_rate=missed/(filled+missed) if filled+missed else None,total_return=ret-1, annualized=ret**(240/len(dates))-1,
@@ -168,6 +176,8 @@ def main():
     report = dict(start=dates[0], end=dates[-1], sessions=len(dates), symbols=len(data), universe=list(data),
                   methodology="未复权日线。沪600、深000、创业300各取编号001至080，保留265根以上K线，按回测开始前20日均成交额选前180只。按上一日涨幅降序分配资金。三指数昨日收盘与20日均线投票。缺换手率保留为空。存在存续偏差，未取得历史ST标识；疑似除权日跳过撮合，未计股息或调整持股数；结果仅为研究估计。",
                   caveats=dict(source="、".join(sorted(sources))+"未复权日线", source_bars=dict(sources),turnover_missing_rate=mean(b.get("turnover_pct") is None for rows in data.values() for b in rows if dates[0]<=b["date"]<=dates[-1]), board="无盘口，打板最高观察级"),strategies={})
+    if report["caveats"]["turnover_missing_rate"]>.5:
+        report["caveats"]["board"]="无盘口且换手数据缺失过半，打板最高仅观察级；排队受阻率为日线估计。"
     for strategy in STRATEGIES:
         naive, real = [simulate(data, dates, lights, strategy, flag) for flag in (True, False)]
         rating = "DISABLED_NEGATIVE_EV" if real["total_return"] < 0 else ("ACTIVE" if real["closed"] >= 30 and real["max_drawdown"] <= .15 else "WATCH")

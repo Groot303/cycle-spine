@@ -58,7 +58,7 @@ def build_execution_plan(store, mode="paper", date=None, loader=cached_history):
     if date:
         with store.db() as db:
             saved = db.execute("SELECT payload FROM cn_daily_plans WHERE account_mode=? AND date=?",(mode,date)).fetchone()
-        if saved and json.loads(saved[0]).get("schema_version")==2:
+        if saved and json.loads(saved[0]).get("schema_version")==3:
             return json.loads(saved[0])
     loader = getattr(store,"execution_history",loader)
     cockpit = build_cockpit_payload(store,date)
@@ -91,7 +91,7 @@ def build_execution_plan(store, mode="paper", date=None, loader=cached_history):
         net={}
         for trade in trades:
             d=trade["trade_date"]
-            net[d]=net.get(d,0)+trade["pnl"]-trade["fee"]
+            net[d]=net.get(d,0)+(trade["pnl"] or 0)-(trade["fee"] or 0)
         # Use the exchange session calendar for gaps and holiday expiry.
         first=Date.fromisoformat(min(net))
         value=RetailAccountProfile().initial_capital
@@ -110,7 +110,7 @@ def build_execution_plan(store, mode="paper", date=None, loader=cached_history):
                 remaining=3
         cooldown=max(cooldown,remaining)
     sales = sorted((t for t in trades if t["side"]=="sell"),key=lambda t:(t["trade_date"],t["id"]),reverse=True)
-    factor = .5 if len(sales)>=2 and all(t["pnl"]-t["fee"]<0 for t in sales[:2]) else 1
+    factor = .5 if len(sales)>=2 and all((t["pnl"] or 0)-(t["fee"] or 0)<0 for t in sales[:2]) else 1
     profile = RetailAccountProfile()
     funds = min(equity * exposure * factor-held_value,equity*.45*factor)
     picks = []
@@ -144,15 +144,12 @@ def build_execution_plan(store, mode="paper", date=None, loader=cached_history):
                     size = int((funds-profile.fee(max(0,funds)))/price/100)*100
                     if size<100 or price>45:
                         continue
-                    picks.append(dict(watch_only=baseline["strategies"][strategy]["rating"]=="WATCH",code=code,strategy=strategy,kind=kind,trigger=[lo,hi],
+                    picks.append(dict(prior_return=close/bars[-1]["prev_close"]-1,watch_only=baseline["strategies"][strategy]["rating"]=="WATCH",code=code,strategy=strategy,kind=kind,trigger=[lo,hi],
                                 shares=size,hard_stop_price=cents(price*.95),target_reward_risk=2,
                                 buyability="条件成交",abandon="未触发、封死或可用资金不足即放弃"))
                     break
-                if len(picks)==4:
-                    break
-            if len(picks)==4:
-                break
-    plan = dict(schema_version=2,date=day, account_mode=mode, equity=cents(equity), light=light,
+        picks=sorted(picks,key=lambda p:(p["prior_return"],p["code"]),reverse=True)[:4]
+    plan = dict(schema_version=3,date=day, account_mode=mode, equity=cents(equity), light=light,
                 exposure_limit=exposure*factor, exposure=held_value/equity if equity>0 else 0,
                 cooldown=cooldown, positions=[risk(p,b,equity) if b and equity>0 else dict(**p,action="行情或资产缺失") for p,b in rows],
                 candidates=picks, reason="择一执行，按剩余额度复核" if picks else reason)

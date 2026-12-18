@@ -13,6 +13,16 @@ def price_limits(code, previous_close, st=False):
     return tuple(cents(prev * (100 + sign * rate) / 100) for sign in (-1, 1))
 
 
+def queue_block(bar, up, board):
+    opening, low = bar["open"], bar["low"]
+    turnover = bar.get("turnover_pct")
+    if opening >= up*.998 and (low >= up*.998 or turnover is None or turnover < 1.5):
+        return "UNFILLED_ONE_WORD"
+    if board and opening >= up*.96 and low >= opening*.995:
+        return "UNFILLED_FAST_BOARD"
+    return None
+
+
 @dataclass(frozen=True)
 class RetailAccountProfile:
     initial_capital: float = 13751.15
@@ -51,7 +61,6 @@ class RetailAccount:
             return "UNFILLED_ACCOUNT"
         down, up = price_limits(code, bar["prev_close"], bar.get("st", False))
         opening, low, high = bar["open"], bar["low"], bar["high"]
-        turnover = bar.get("turnover_pct")
         kind = signal["kind"]
         if kind == "auction_band":
             pct = round((opening / bar["prev_close"] - 1) * 100, 6)
@@ -69,10 +78,9 @@ class RetailAccount:
         else:
             raise ValueError(kind)
         if not self.frictionless:
-            if opening >= up * .998 and (low >= up*.998 or (turnover is not None and turnover < 1.5)):
-                return "UNFILLED_ONE_WORD"
-            if kind in ("turnover_board","overnight_board") and (low >= up*.998 or high-low < up*.025):
-                return "UNFILLED_FAST_BOARD"
+            blocked = queue_block(bar, up, kind in ("turnover_board","overnight_board"))
+            if blocked:
+                return blocked
         price = min(high, up, cents(raw * (1 + p.slippage_bps / 10000)))
         equity = self.equity()
         factor = .5 if self.losses >= 2 else 1.

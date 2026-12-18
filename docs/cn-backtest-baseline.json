@@ -192,11 +192,14 @@
       "腾讯": 43692
     },
     "turnover_missing_rate": 1,
-    "board": "无盘口，打板最高观察级"
+    "board": "无盘口且换手数据缺失过半，打板最高仅观察级；排队受阻率为日线估计。"
   },
   "strategies": {
     "S1_TREND_CORE_PULLBACK": {
       "naive_metrics": {
+        "market_board_touches": 0,
+        "market_queue_misses": 0,
+        "market_one_word_rate": null,
         "ex_dividend_guard": 1,
         "account_skipped": 2115,
         "trigger_rate": 0.8564476885644768,
@@ -219,6 +222,9 @@
         "fees_to_capital": 0.0
       },
       "real_fill_metrics": {
+        "market_board_touches": 0,
+        "market_queue_misses": 0,
+        "market_one_word_rate": null,
         "ex_dividend_guard": 1,
         "account_skipped": 2109,
         "trigger_rate": 0.8609112709832134,
@@ -244,6 +250,9 @@
     },
     "S2_FIRST_BOARD_RETEST": {
       "naive_metrics": {
+        "market_board_touches": 0,
+        "market_queue_misses": 0,
+        "market_one_word_rate": null,
         "ex_dividend_guard": 0,
         "account_skipped": 7,
         "trigger_rate": 0.5384615384615384,
@@ -266,6 +275,9 @@
         "fees_to_capital": 0.0
       },
       "real_fill_metrics": {
+        "market_board_touches": 0,
+        "market_queue_misses": 0,
+        "market_one_word_rate": null,
         "ex_dividend_guard": 0,
         "account_skipped": 6,
         "trigger_rate": 0.525,
@@ -291,6 +303,9 @@
     },
     "S3_AUCTION_WEAK_TO_STRONG": {
       "naive_metrics": {
+        "market_board_touches": 0,
+        "market_queue_misses": 0,
+        "market_one_word_rate": null,
         "ex_dividend_guard": 1,
         "account_skipped": 1090,
         "trigger_rate": 0.06531881804043546,
@@ -313,6 +328,9 @@
         "fees_to_capital": 0.0
       },
       "real_fill_metrics": {
+        "market_board_touches": 0,
+        "market_queue_misses": 0,
+        "market_one_word_rate": null,
         "ex_dividend_guard": 1,
         "account_skipped": 1235,
         "trigger_rate": 0.06224899598393574,
@@ -337,6 +355,9 @@
     },
     "S4_TURNOVER_BOARD": {
       "naive_metrics": {
+        "market_board_touches": 48,
+        "market_queue_misses": 10,
+        "market_one_word_rate": 0.20833333333333334,
         "ex_dividend_guard": 1,
         "account_skipped": 670,
         "trigger_rate": 0.027281279397930385,
@@ -359,26 +380,31 @@
         "fees_to_capital": 0.0
       },
       "real_fill_metrics": {
+        "market_board_touches": 48,
+        "market_queue_misses": 10,
+        "market_one_word_rate": 0.20833333333333334,
         "ex_dividend_guard": 1,
-        "account_skipped": 697,
-        "trigger_rate": 0.026061776061776062,
-        "executable_fill_rate": 1.0,
-        "one_word_miss_rate": 0.0,
-        "total_return": 0.030002581602265987,
-        "annualized": 0.02938137667400409,
-        "win_rate": 0.4166666666666667,
-        "payoff_ratio": 1.5428255623034164,
-        "max_drawdown": 0.15629118169264156,
-        "fills": 24,
-        "closed": 24,
-        "unfilled": 1709,
+        "account_skipped": 643,
+        "trigger_rate": 0.025688073394495414,
+        "executable_fill_rate": 0.88,
+        "one_word_miss_rate": 0.12,
+        "total_return": 0.011953182097497406,
+        "annualized": 0.011707817186967784,
+        "win_rate": 0.4090909090909091,
+        "payoff_ratio": 1.5062913151110522,
+        "max_drawdown": 0.15408479261992436,
+        "fills": 22,
+        "closed": 22,
+        "unfilled": 1711,
         "statuses": {
-          "UNFILLED_NO_TRIGGER": 1009,
-          "FILLED": 24,
-          "UNFILLED_ACCOUNT": 697,
-          "UNFILLED_SIZE": 3
+          "UNFILLED_NO_TRIGGER": 1062,
+          "FILLED": 22,
+          "UNFILLED_ACCOUNT": 643,
+          "UNFILLED_SIZE": 3,
+          "UNFILLED_ONE_WORD": 2,
+          "UNFILLED_FAST_BOARD": 1
         },
-        "fees_to_capital": 0.021702184908171312
+        "fees_to_capital": 0.01989869938150627
       },
       "rating": "WATCH"
     }
