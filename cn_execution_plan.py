@@ -107,7 +107,7 @@ def _fetch_hithink_enrichment(store, day, date_param, monitor_provider=None, sta
         elif recent_live:
             stats_data = cached_call(
                 f"limit_up_stats_{day}",
-                lambda: fetch_limit_up_statistics(timeout=3.0),
+                lambda: fetch_limit_up_statistics(date=day, timeout=3.0),
             )
     except Exception:
         stats_data = None

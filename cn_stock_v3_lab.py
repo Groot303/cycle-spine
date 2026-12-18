@@ -508,6 +508,89 @@ def simulate_stock_strategy(
     return res
 
 
+def simulate_etf_only(
+    etf_days: list[str],
+    etf_frames: dict[str, dict[str, Any]],
+    period: tuple[str, str],
+    mode: str,
+) -> dict[str, Any]:
+    """Standalone ETF two-sleeve slow trend simulation matching ``cn_etf_slow_trend.py``."""
+    fee_fn = RetailAccountProfile(
+        min_commission=5.0 if mode == "retail" else 0.0,
+        commission_rate=0.0 if mode == "theory" else 0.00025,
+        stamp_duty_sell=0.0,
+    ).fee
+    slip = 0.0 if mode == "theory" else 0.001
+    cash = 13751.15
+    equity = [cash]
+    idle: list[float] = []
+    closed: list[float] = []
+    held: dict[str, list[float]] = {}
+    prev: tuple[str | None, str | None] = (None, None)
+    attack_basis: float | None = None
+    fees = 0.0
+    events = {c: event_calendar(etf_days, etf_frames[c]) for c in (*etf_slow.ATTACK, etf_slow.BOND)}
+    for i, day in enumerate(etf_days):
+        if not (period[0] <= day <= period[1]):
+            continue
+        desired = prev
+        if i >= 60 and i % 15 == 0:
+            features = {
+                c: etf_slow.indicators([etf_frames[c][d]["qfq"][1] for d in etf_days[i - 60 : i]])
+                for c in (*etf_slow.ATTACK, etf_slow.BOND)
+            }
+            desired = etf_slow.targets(features)
+        elif attack_basis and prev[1] and prev[1] != etf_slow.BOND:
+            series = [etf_frames[prev[1]][d]["qfq"][1] for d in etf_days[i - 60 : i]]
+            if series[-1] < mean(series) and series[-1] < attack_basis * 0.94:
+                desired = (prev[0], etf_slow.BOND)
+        for c, pos in held.items():
+            split, dividend = events[c].get(day, (1, 0))
+            cash += pos[0] * dividend
+            pos[1] -= pos[0] * dividend
+            pos[0] *= split
+        if desired != prev:
+            counts = Counter(desired)
+            previous = Counter(prev)
+            value = cash + sum(qty * etf_frames[c][day][""][0] for c, (qty, _) in held.items())
+            for c in sorted(set(held) | set(desired), key=lambda x: counts[x] - previous[x]):
+                if c is None or counts[c] == previous[c]:
+                    continue
+                opening = etf_frames[c][day][""][0]
+                buy = counts[c] > previous[c]
+                px = round(opening * (1.0 + slip if buy else 1.0 - slip), 3)
+                qty, cost = held.get(c, [0.0, 0.0])
+                budget = value * counts[c] / 2.0
+                target = max(0, math.floor((budget - fee_fn(budget)) / (px * 100.0)) * 100)
+                delta = target - int(qty)
+                if buy:
+                    delta = min(delta, max(0, math.floor((cash - fee_fn(cash)) / (px * 100.0)) * 100))
+                if not delta or (delta > 0) != buy:
+                    continue
+                charge = fee_fn(abs(delta) * px)
+                fees += charge
+                cash -= delta * px + charge
+                if delta < 0:
+                    closed.append(-delta * (px - cost / qty) - charge)
+                    cost *= target / qty
+                else:
+                    cost += delta * px + charge
+                if int(qty) + delta:
+                    held[c] = [int(qty) + delta, cost]
+                else:
+                    held.pop(c, None)
+            if desired[1] != prev[1]:
+                attack_basis = (
+                    etf_frames[desired[1]][day]["qfq"][0] * (1.0 + slip)
+                    if desired[1] in held
+                    else None
+                )
+            prev = desired
+        idle.append(cash)
+        equity.append(cash + sum(qty * etf_frames[c][day][""][1] for c, (qty, _) in held.items()))
+    return compute_metrics(equity, closed, idle, fees=fees)
+
+
 def simulate_dual_track_portfolio(
     etf_days: list[str],
     etf_frames: dict[str, dict[str, Any]],
@@ -541,6 +624,7 @@ def simulate_dual_track_portfolio(
     cash = stock_profile.initial_capital
     etf_held: dict[str, list[float]] = {}  # code -> [qty, cost]
     etf_prev: tuple[str | None, str | None] = (None, None)
+    full_etf_desired: tuple[str | None, str | None] = (None, None)
     attack_basis: float | None = None
     stock_pos: dict[str, Any] | None = None
 
@@ -567,29 +651,24 @@ def simulate_dual_track_portfolio(
         previous = Counter(c for c in etf_prev if c is not None)
         value = mark_equity(day, use_open=True)
         for c in sorted(set(etf_held) | set(counts), key=lambda x: counts[x] - previous[x]):
+            if counts[c] == previous[c]:
+                continue
             opening = etf_frames[c][day][""][0]
+            buy = counts[c] > previous[c]
+            px = round(opening * (1.0 + etf_slip if buy else 1.0 - etf_slip), 3)
             qty, cost = etf_held.get(c, [0.0, 0.0])
             budget = value * counts[c] / 2.0
-            if counts[c] == 0:
-                target = 0
-            else:
-                px_est = round(opening * (1.0 + etf_slip), 3)
-                target = max(0, math.floor((budget - etf_fee(budget)) / (px_est * 100.0)) * 100)
+            target = 0 if counts[c] == 0 else max(0, math.floor((budget - etf_fee(budget)) / (px * 100.0)) * 100)
             delta = target - int(qty)
-            if delta == 0:
-                continue
-            buy = delta > 0
-            px = round(opening * (1.0 + etf_slip if buy else 1.0 - etf_slip), 3)
             if buy:
-                max_buy = max(0, math.floor((cash - etf_fee(cash)) / (px * 100.0)) * 100)
-                delta = min(delta, max_buy)
-                if delta <= 0:
-                    continue
+                delta = min(delta, max(0, math.floor((cash - etf_fee(cash)) / (px * 100.0)) * 100))
+            if not delta or (delta > 0) != buy:
+                continue
             charge = etf_fee(abs(delta) * px)
             fees += charge
-            cash = round_cents(cash - delta * px - charge)
+            cash -= delta * px + charge
             if delta < 0:
-                closed_pnls.append(round_cents(-delta * (px - cost / qty) - charge))
+                closed_pnls.append(-delta * (px - cost / qty) - charge)
                 etf_trades += 1
                 new_qty = int(qty) + delta
                 cost = cost * (new_qty / qty) if new_qty > 0 else 0.0
@@ -618,24 +697,29 @@ def simulate_dual_track_portfolio(
         # 1) Apply ETF corporate actions & held stock ex-date adjustments.
         for c, pos in etf_held.items():
             split, dividend = etf_events[c].get(day, (1, 0))
-            cash = round_cents(cash + pos[0] * dividend)
+            cash += pos[0] * dividend
             pos[1] -= pos[0] * dividend
             pos[0] *= split
         if stock_pos and stock_pos["code"] in today_stk:
-            cash = round_cents(cash + apply_ex_date_to_position(stock_pos, today_stk[stock_pos["code"]]))
+            cash += apply_ex_date_to_position(stock_pos, today_stk[stock_pos["code"]])
 
-        # 2) Compute desired ETF targets using prior close only.
-        desired = etf_prev
-        if i >= 60 and (i % 15 == 0 or etf_prev == (None, None)):
+        # 2) Track full two-sleeve ETF target separately from currently deployed etf_prev.
+        if i >= 60 and i % 15 == 0:
             features = {
                 c: etf_slow.indicators([etf_frames[c][d]["qfq"][1] for d in etf_days[i - 60 : i]])
                 for c in (*etf_slow.ATTACK, etf_slow.BOND)
             }
-            desired = etf_slow.targets(features)
-        elif attack_basis and etf_prev[1] and etf_prev[1] != etf_slow.BOND:
-            series = [etf_frames[etf_prev[1]][d]["qfq"][1] for d in etf_days[i - 60 : i]]
+            full_etf_desired = etf_slow.targets(features)
+        elif (
+            attack_basis
+            and stock_pos is None
+            and full_etf_desired[1]
+            and etf_prev[1] == full_etf_desired[1]
+            and full_etf_desired[1] != etf_slow.BOND
+        ):
+            series = [etf_frames[full_etf_desired[1]][d]["qfq"][1] for d in etf_days[i - 60 : i]]
             if series[-1] < mean(series) and series[-1] < attack_basis * 0.94:
-                desired = (etf_prev[0], etf_slow.BOND)
+                full_etf_desired = (full_etf_desired[0], etf_slow.BOND)
 
         # 3) Check if a green-light stock sniper triggers at T+1 open (strictly using 09:25 open info).
         sniper_candidate = None
@@ -667,12 +751,14 @@ def simulate_dual_track_portfolio(
         # 4) Execute ETF sleeve transitions at open.
         if stock_pos is not None:
             # While holding a sniper stock, keep defense ETF sleeve only.
-            target_etf = (desired[0], None)
+            target_etf = (full_etf_desired[0], None)
             if target_etf != etf_prev:
                 rebalance_etfs(day, target_etf)
         elif sniper_candidate is not None:
             # Sell attack sleeve at open to fund sniper stock, keeping defense sleeve intact!
-            rebalance_etfs(day, (desired[0], None))
+            target_etf = (full_etf_desired[0], None)
+            if target_etf != etf_prev:
+                rebalance_etfs(day, target_etf)
             code, bar, fill_px = sniper_candidate
             acct_eq = mark_equity(day, use_open=True)
             budget = min(cash, acct_eq * 0.45)
@@ -682,7 +768,7 @@ def simulate_dual_track_portfolio(
             if shares > 0:
                 amount = round_cents(shares * fill_px)
                 fee = stock_profile.fee(amount, sell=False)
-                cash = round_cents(cash - amount - fee)
+                cash -= amount + fee
                 fees += fee
                 filled_count += 1
                 stop_pct = 0.93 if sniper_strategy == S_SWING else 0.94
@@ -701,8 +787,8 @@ def simulate_dual_track_portfolio(
             else:
                 need_attack_redeploy = True
         else:
-            if desired != etf_prev or need_attack_redeploy:
-                rebalance_etfs(day, desired)
+            if full_etf_desired != (None, None) and (full_etf_desired != etf_prev or need_attack_redeploy):
+                rebalance_etfs(day, full_etf_desired)
                 need_attack_redeploy = False
 
         # 5) Manage intraday exit of existing sniper stock (strict T+1 lock, stop-first).
@@ -757,7 +843,7 @@ def simulate_dual_track_portfolio(
                 if day_light == "red" or bar["c"] > stock_pos["entry_price"]:
                     stock_pos["exit_pending"] = True
 
-        eq = round_cents(mark_equity(day, use_open=False))
+        eq = mark_equity(day, use_open=False)
         equity_history.append(eq)
         idle_cash.append(cash)
 
@@ -1030,80 +1116,7 @@ def run_v3_research(
     }
 
     def etf_only_metrics(period: tuple[str, str], mode: str) -> dict[str, Any]:
-        fee_fn = RetailAccountProfile(
-            min_commission=5.0 if mode == "retail" else 0.0,
-            commission_rate=0.0 if mode == "theory" else 0.00025,
-            stamp_duty_sell=0.0,
-        ).fee
-        slip = 0.0 if mode == "theory" else 0.001
-        cash = 13751.15
-        equity = [cash]
-        idle: list[float] = []
-        closed: list[float] = []
-        held: dict[str, list[float]] = {}
-        prev: tuple[str | None, str | None] = (None, None)
-        attack_basis: float | None = None
-        fees = 0.0
-        events = {c: event_calendar(etf_days, etf_frames[c]) for c in (*etf_slow.ATTACK, etf_slow.BOND)}
-        for i, day in enumerate(etf_days):
-            if not (period[0] <= day <= period[1]):
-                continue
-            desired = prev
-            if i >= 60 and i % 15 == 0:
-                features = {
-                    c: etf_slow.indicators([etf_frames[c][d]["qfq"][1] for d in etf_days[i - 60 : i]])
-                    for c in (*etf_slow.ATTACK, etf_slow.BOND)
-                }
-                desired = etf_slow.targets(features)
-            elif attack_basis and prev[1] and prev[1] != etf_slow.BOND:
-                series = [etf_frames[prev[1]][d]["qfq"][1] for d in etf_days[i - 60 : i]]
-                if series[-1] < mean(series) and series[-1] < attack_basis * 0.94:
-                    desired = (prev[0], etf_slow.BOND)
-            for c, pos in held.items():
-                split, dividend = events[c].get(day, (1, 0))
-                cash += pos[0] * dividend
-                pos[1] -= pos[0] * dividend
-                pos[0] *= split
-            if desired != prev:
-                counts = Counter(desired)
-                previous = Counter(prev)
-                value = cash + sum(qty * etf_frames[c][day][""][0] for c, (qty, _) in held.items())
-                for c in sorted(set(held) | set(desired), key=lambda x: counts[x] - previous[x]):
-                    if c is None or counts[c] == previous[c]:
-                        continue
-                    opening = etf_frames[c][day][""][0]
-                    buy = counts[c] > previous[c]
-                    px = round(opening * (1.0 + slip if buy else 1.0 - slip), 3)
-                    qty, cost = held.get(c, [0.0, 0.0])
-                    budget = value * counts[c] / 2.0
-                    target = max(0, math.floor((budget - fee_fn(budget)) / (px * 100.0)) * 100)
-                    delta = target - int(qty)
-                    if buy:
-                        delta = min(delta, max(0, math.floor((cash - fee_fn(cash)) / (px * 100.0)) * 100))
-                    if not delta or (delta > 0) != buy:
-                        continue
-                    charge = fee_fn(abs(delta) * px)
-                    fees += charge
-                    cash -= delta * px + charge
-                    if delta < 0:
-                        closed.append(-delta * (px - cost / qty) - charge)
-                        cost *= target / qty
-                    else:
-                        cost += delta * px + charge
-                    if int(qty) + delta:
-                        held[c] = [int(qty) + delta, cost]
-                    else:
-                        held.pop(c, None)
-                if desired[1] != prev[1]:
-                    attack_basis = (
-                        etf_frames[desired[1]][day]["qfq"][0] * (1.0 + slip)
-                        if desired[1] in held
-                        else None
-                    )
-                prev = desired
-            idle.append(cash)
-            equity.append(cash + sum(qty * etf_frames[c][day][""][1] for c, (qty, _) in held.items()))
-        return compute_metrics(equity, closed, idle, fees=fees)
+        return simulate_etf_only(etf_days, etf_frames, period, mode)
 
     dual_comparison: dict[str, Any] = {
         "common_period": list(ETF_COMMON_WINDOW),

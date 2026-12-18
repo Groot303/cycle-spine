@@ -12,7 +12,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import sys
 import tempfile
 from typing import Any
 from urllib.request import Request, urlopen
@@ -131,16 +130,21 @@ def load_api_key(env_path: Path | None = None) -> str | None:
     if env_val:
         return env_val
     path = env_path or ENV_PATH
-    if path.is_file():
-        for raw_line in path.read_text(encoding="utf-8").splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, _, value = line.partition("=")
-            if key.strip() == "HITHINK_FINANCE_API_KEY":
-                cleaned = value.strip().strip("\"'")
-                if cleaned:
-                    return cleaned
+    try:
+        if path.is_file():
+            for raw_line in path.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                if line.startswith("export "):
+                    line = line[len("export "):].strip()
+                key, _, value = line.partition("=")
+                if key.strip() == "HITHINK_FINANCE_API_KEY":
+                    cleaned = value.strip().strip("\"'")
+                    if cleaned:
+                        return cleaned
+    except OSError:
+        return None
     return None
 
 
@@ -221,13 +225,11 @@ def _import_duckdb():
     try:
         import duckdb  # type: ignore
         return duckdb
-    except ImportError:
-        fallback = Path("/tmp/spine-duck-arm")
-        if fallback.is_dir() and str(fallback) not in sys.path:
-            sys.path.insert(0, str(fallback))
-            import duckdb  # type: ignore
-            return duckdb
-        raise
+    except ImportError as exc:
+        raise ImportError(
+            "duckdb is required to build or query the full-market Parquet panel; "
+            "install duckdb in your Python environment."
+        ) from exc
 
 
 def build_fullmarket_db(

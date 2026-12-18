@@ -20,7 +20,8 @@ from cn_hithink_data import BASE_URL, load_api_key, strip_code
 
 DEFAULT_TIMEOUT = 8.0
 _CACHE_TTL_SECONDS = 300.0
-_CACHE: dict[str, tuple[float, Any]] = {}
+_NEGATIVE_CACHE_TTL_SECONDS = 45.0
+_CACHE: dict[str, tuple[float, float, Any]] = {}
 
 
 def normalize_thscode(code: str) -> str:
@@ -58,7 +59,10 @@ def _request_json(
     """Perform a single authenticated GET request to Hithink API; return ``data`` or ``None``."""
     if opener is None and os.environ.get("HITHINK_DISABLE_LIVE", "").strip() in ("1", "true", "yes"):
         return None
-    key = api_key if api_key is not None else load_api_key(env_path)
+    try:
+        key = api_key if api_key is not None else load_api_key(env_path)
+    except Exception:
+        return None
     if not key:
         return None
     query = ""
@@ -251,15 +255,21 @@ def fetch_limit_up_ladder(
     )
 
 
-def cached_call(key: str, fn: Callable[[], Any], ttl: float = _CACHE_TTL_SECONDS) -> Any:
-    """Simple in-memory TTL cache to avoid redundant live API calls across UI refreshes."""
+def cached_call(
+    key: str,
+    fn: Callable[[], Any],
+    ttl: float = _CACHE_TTL_SECONDS,
+    negative_ttl: float = _NEGATIVE_CACHE_TTL_SECONDS,
+) -> Any:
+    """In-memory TTL cache with short negative caching for failed/``None`` calls."""
     now = time.monotonic()
     hit = _CACHE.get(key)
-    if hit and (now - hit[0]) < ttl:
-        return hit[1]
+    if hit and (now - hit[0]) < hit[1]:
+        return hit[2]
     val = fn()
-    if val is not None:
-        _CACHE[key] = (now, val)
+    entry_ttl = ttl if val is not None else max(0.0, negative_ttl)
+    if entry_ttl > 0:
+        _CACHE[key] = (now, entry_ttl, val)
     return val
 
 
