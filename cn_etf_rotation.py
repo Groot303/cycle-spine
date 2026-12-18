@@ -58,6 +58,8 @@ def simulate(data,period,mode,sleeve=False):
     curve=[]
     idle=[]
     equity=[cash]
+    from cn_etf_actions import event_calendar
+    events={c:event_calendar(days,frame) for c,frame in frames.items()}
     for i,day in enumerate(days):
         if not period[0]<=day<=period[1]:
             continue
@@ -65,10 +67,10 @@ def simulate(data,period,mode,sleeve=False):
         def price(c):
             return frames[c][day][""][0]
         for c,pos in held.items():
-            raw=frames[c][day][""][0]/frames[c][prior][""][1]
-            adj=frames[c][day]["qfq"][0]/frames[c][prior]["qfq"][1]
-            if abs(adj/raw-1)>.001:
-                pos[0]*=adj/raw
+            split,dividend=events[c].get(day,(1,0))
+            cash+=pos[0]*dividend
+            pos[1]-=pos[0]*dividend
+            pos[0]*=split
         if i%5==0:
             scores={}
             for c,frame in frames.items():
@@ -129,7 +131,7 @@ def publish():
         for label in windows)
     trial["rating"]="CANDIDATE_READY" if passed else "RESEARCH_ONLY"
     report["strategies"][slow.NAME]=trial
-    report["slow_rotation_notes"]="Prior close 40-day log return / 20-day daily volatility, MA20/60, every 15 sessions. Two half budgets merge when identical. Unaffordable 100-unit lots remain cash. ETF ex-distributions approximated from opening adjustment factors."
+    report["slow_rotation_notes"]="Prior close 40-day log return / 20-day daily volatility, MA20/60, every 15 sessions. Distinct non-bond targets; only sh511220 can occupy both sleeves. Unaffordable 100-unit lots remain cash. ETF ex-distributions approximated from changes in additive price offsets with split normalization."
 
     from cn_walkforward_lab import dataset,simulate as stock_sim,metrics
     from cn_strategies_v2 import AUC

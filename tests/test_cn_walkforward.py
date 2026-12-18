@@ -68,5 +68,18 @@ class WalkforwardTests(unittest.TestCase):
     def test_risk_adjusted_selection_requires_both_trends(self):
         from cn_etf_slow_trend import ATTACK,BOND,targets
         f={c:(0,False,False) for c in (*ATTACK,BOND)}
-        f.update(sh510300=(5,True,False),sh518880=(2,True,True),sh511010=(1,True,True))
-        self.assertEqual(targets(f),("sh518880","sh518880"))
+        f.update(sh510300=(5,True,False),sh518880=(2,True,True),sh511220=(1,True,True))
+        self.assertEqual(targets(f),("sh518880",BOND))
+
+    def test_defense_has_first_claim_on_gold(self):
+        from cn_etf_slow_trend import ATTACK,BOND,targets
+        features={c:(0,False,False) for c in (*ATTACK,BOND)}
+        features.update(sh518880=(5,True,True),sz159915=(3,True,True))
+        self.assertEqual(targets(features),("sh518880","sz159915"))
+
+    def test_additive_adjustment_ignores_overnight_gap(self):
+        from cn_etf_actions import actions
+        prior={"":(10,10),"qfq":(8,8)}
+        self.assertEqual(actions(prior,11,9,1),(1,0))
+        self.assertEqual(actions(prior,11,9.1,1),(1,.1))
+        self.assertEqual(actions({"":(20,20),"qfq":(10,10)},11,11,2),(2,0))

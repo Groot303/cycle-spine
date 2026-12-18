@@ -5,7 +5,7 @@ from statistics import mean, stdev
 from cn_real_fill_sim import RetailAccountProfile
 
 NAME = "V2_ETF_RISK_PARITY_TREND"
-BOND = "sh511010"
+BOND = "sh511220"
 DEFENSE = ("sh518880","sh510880",BOND)
 ATTACK = ("sh510300","sz159915","sh512100","sh513100","sh518880","sh510880")
 
@@ -20,6 +20,7 @@ def targets(features):
     safe = [c for c in DEFENSE if features[c][2]]
     risk = [c for c in ATTACK if all(features[c][1:]) and features[c][0]>0]
     defense = max(safe,key=lambda c:features[c][0]) if safe else BOND
+    risk=[c for c in risk if c!=defense]
     return defense,max(risk,key=lambda c:features[c][0]) if risk else BOND
 
 
@@ -37,6 +38,8 @@ def simulate(days,frames,period,mode):
     prev=(None,None)
     attack_basis=None
     fees=0
+    from cn_etf_actions import event_calendar
+    events={c:event_calendar(days,frames[c]) for c in (*ATTACK,BOND)}
     for i,day in enumerate(days):
         if not period[0]<=day<=period[1]:
             continue
@@ -50,13 +53,10 @@ def simulate(days,frames,period,mode):
             if series[-1]<mean(series) and series[-1]<attack_basis*.94:
                 desired=(prev[0],BOND)
         for c,pos in held.items():
-            r=frames[c]
-            # Carry ex-date total return as a cash equivalent; keep units in whole lots.
-            reference=r[day][""][0]*r[prior]["qfq"][1]/r[day]["qfq"][0]
-            dividend=r[prior][""][1]-reference
-            if abs(dividend)>max(.002,r[prior][""][1]*.001):
-                cash+=pos[0]*dividend
-                pos[1]-=pos[0]*dividend
+            split,dividend=events[c].get(day,(1,0))
+            cash+=pos[0]*dividend
+            pos[1]-=pos[0]*dividend
+            pos[0]*=split
         if desired!=prev:
             counts=Counter(desired)
             previous=Counter(prev)
