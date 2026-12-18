@@ -351,7 +351,7 @@
         },
         "fees_to_capital": 0.027951116815684508
       },
-      "rating": "ACTIVE"
+      "rating": "LEGACY_WATCH"
     },
     "S4_TURNOVER_BOARD": {
       "naive_metrics": {
@@ -437,6 +437,56 @@
           "trades": 18,
           "payoff": 1.156979401137096,
           "fees": 89.44
+        },
+        "periods": {
+          "Untouched 2023": {
+            "total_return": -0.022096333761176368,
+            "annualized": -0.022998825799173006,
+            "max_drawdown": 0.11386683314020019,
+            "trades": 11,
+            "payoff": 1.4634429498731718,
+            "fees": 134.46
+          },
+          "IS": {
+            "total_return": -0.0933209222501391,
+            "annualized": -0.05643356384042819,
+            "max_drawdown": 0.26978846854347716,
+            "trades": 32,
+            "payoff": 1.1437743816685693,
+            "fees": 379.74
+          },
+          "Holdout · V1-Informed": {
+            "total_return": 0.046861535217054495,
+            "annualized": 0.040314589244800914,
+            "max_drawdown": 0.16994177455774329,
+            "trades": 18,
+            "payoff": 1.1159533290635182,
+            "fees": 233.51
+          },
+          "2024": {
+            "total_return": -0.07542569166942403,
+            "annualized": -0.07841699237020683,
+            "max_drawdown": 0.17300046833532812,
+            "trades": 15,
+            "payoff": 1.043065292540303,
+            "fees": 183.19
+          },
+          "2025": {
+            "total_return": -0.2048832279482079,
+            "annualized": -0.2116062539390713,
+            "max_drawdown": 0.2476073492981007,
+            "trades": 22,
+            "payoff": 0.6450161460048253,
+            "fees": 255.38
+          },
+          "2026": {
+            "total_return": 0.08519723804918122,
+            "annualized": 0.09287319181122844,
+            "max_drawdown": 0.17448232082064652,
+            "trades": 14,
+            "payoff": 1.3458924447377105,
+            "fees": 185.35
+          }
         }
       },
       "V2_OVERSOLD_MEAN_REVERT": {
@@ -464,6 +514,56 @@
           "trades": 35,
           "payoff": 2.3791514960638818,
           "fees": 111.96
+        },
+        "periods": {
+          "Untouched 2023": {
+            "total_return": -0.17872905175203524,
+            "annualized": -0.1853841742849629,
+            "max_drawdown": 0.19411664485632363,
+            "trades": 31,
+            "payoff": 0.7775992507380098,
+            "fees": 354.73
+          },
+          "IS": {
+            "total_return": -0.22821291310181335,
+            "annualized": -0.14238446364160584,
+            "max_drawdown": 0.24029408449475131,
+            "trades": 46,
+            "payoff": 0.883678220728122,
+            "fees": 536.39
+          },
+          "Holdout · V1-Informed": {
+            "total_return": -0.09641375448598843,
+            "annualized": -0.08377703838749462,
+            "max_drawdown": 0.19193064813039995,
+            "trades": 35,
+            "payoff": 2.0429404845170724,
+            "fees": 414.8
+          },
+          "2024": {
+            "total_return": -0.15469833432112945,
+            "annualized": -0.160548363053301,
+            "max_drawdown": 0.15469833432112945,
+            "trades": 28,
+            "payoff": 1.3692876608542446,
+            "fees": 328.48
+          },
+          "2025": {
+            "total_return": -0.12746061238514594,
+            "annualized": -0.1318557480842647,
+            "max_drawdown": 0.12746061238514594,
+            "trades": 24,
+            "payoff": 0.5608426380315646,
+            "fees": 286.73
+          },
+          "2026": {
+            "total_return": -0.08393407096860994,
+            "annualized": -0.09083113953663913,
+            "max_drawdown": 0.174066169011319,
+            "trades": 27,
+            "payoff": 2.297952585833902,
+            "fees": 319.19
+          }
         }
       },
       "V2_AUCTION_WEAK_TO_STRONG": {
@@ -491,6 +591,56 @@
           "trades": 7,
           "payoff": 2.039663077636392,
           "fees": 29.09
+        },
+        "periods": {
+          "Untouched 2023": {
+            "total_return": -0.02199525130625435,
+            "annualized": -0.022893663300991962,
+            "max_drawdown": 0.051509873719652544,
+            "trades": 3,
+            "payoff": 0.8575637393767706,
+            "fees": 36.46
+          },
+          "IS": {
+            "total_return": 0.08405333372117973,
+            "annualized": 0.04901807965482674,
+            "max_drawdown": 0.1502500398556259,
+            "trades": 14,
+            "payoff": 3.7168014890113823,
+            "fees": 165.17
+          },
+          "Holdout · V1-Informed": {
+            "total_return": 0.11731673350956107,
+            "annualized": 0.1004664569480267,
+            "max_drawdown": 0.07226013824298327,
+            "trades": 7,
+            "payoff": 1.9676499003683352,
+            "fees": 84.76
+          },
+          "2024": {
+            "total_return": -0.03415859764456064,
+            "annualized": -0.035544727416143895,
+            "max_drawdown": 0.11407580640104698,
+            "trades": 8,
+            "payoff": 2.0553645047762696,
+            "fees": 94.72
+          },
+          "2025": {
+            "total_return": 0.042213923926362584,
+            "annualized": 0.04381117076023133,
+            "max_drawdown": 0.10898541029541864,
+            "trades": 8,
+            "payoff": 3.9032333354079785,
+            "fees": 97.51
+          },
+          "2026": {
+            "total_return": 0.14792144656992323,
+            "annualized": 0.16165458819009992,
+            "max_drawdown": 0.05580007379730101,
+            "trades": 6,
+            "payoff": 2.275536390775301,
+            "fees": 71.91
+          }
         }
       },
       "V2_FIRST_BOARD_RETEST": {
@@ -518,6 +668,56 @@
           "trades": 12,
           "payoff": 0.6944319404102481,
           "fees": 55.57
+        },
+        "periods": {
+          "Untouched 2023": {
+            "total_return": -0.0915552517425815,
+            "annualized": -0.09515265404686668,
+            "max_drawdown": 0.12105646344282472,
+            "trades": 11,
+            "payoff": 1.050097665811188,
+            "fees": 129.9
+          },
+          "IS": {
+            "total_return": -0.023295506194027427,
+            "annualized": -0.013879081824153428,
+            "max_drawdown": 0.16277197398645427,
+            "trades": 26,
+            "payoff": 1.4669245728320952,
+            "fees": 306.23
+          },
+          "Holdout · V1-Informed": {
+            "total_return": -0.04974783927162452,
+            "annualized": -0.04308219015805026,
+            "max_drawdown": 0.14101325904483386,
+            "trades": 12,
+            "payoff": 0.6558209928285368,
+            "fees": 152.09
+          },
+          "2024": {
+            "total_return": -0.016014660592023167,
+            "annualized": -0.0166708770455416,
+            "max_drawdown": 0.11069361787428977,
+            "trades": 13,
+            "payoff": 1.4374287731213407,
+            "fees": 156.22
+          },
+          "2025": {
+            "total_return": 0.057328296178865035,
+            "annualized": 0.059513552445917606,
+            "max_drawdown": 0.2007876784168432,
+            "trades": 16,
+            "payoff": 1.7566633433475425,
+            "fees": 190.56
+          },
+          "2026": {
+            "total_return": -0.0779702061282147,
+            "annualized": -0.08440012069230074,
+            "max_drawdown": 0.11702891835086016,
+            "trades": 10,
+            "payoff": 0.6648703915912593,
+            "fees": 126.18
+          }
         }
       },
       "V2_ADAPTIVE_PORTFOLIO": {
@@ -545,6 +745,160 @@
           "trades": 0,
           "payoff": null,
           "fees": 0.0
+        },
+        "periods": {
+          "Untouched 2023": {
+            "total_return": 0.0,
+            "annualized": 0.0,
+            "max_drawdown": 0,
+            "trades": 0,
+            "payoff": null,
+            "fees": 0.0
+          },
+          "IS": {
+            "total_return": 0.0,
+            "annualized": 0.0,
+            "max_drawdown": 0,
+            "trades": 0,
+            "payoff": null,
+            "fees": 0.0
+          },
+          "Holdout · V1-Informed": {
+            "total_return": 0.0,
+            "annualized": 0.0,
+            "max_drawdown": 0,
+            "trades": 0,
+            "payoff": null,
+            "fees": 0.0
+          },
+          "2024": {
+            "total_return": 0.0,
+            "annualized": 0.0,
+            "max_drawdown": 0,
+            "trades": 0,
+            "payoff": null,
+            "fees": 0.0
+          },
+          "2025": {
+            "total_return": 0.0,
+            "annualized": 0.0,
+            "max_drawdown": 0,
+            "trades": 0,
+            "payoff": null,
+            "fees": 0.0
+          },
+          "2026": {
+            "total_return": 0.0,
+            "annualized": 0.0,
+            "max_drawdown": 0,
+            "trades": 0,
+            "payoff": null,
+            "fees": 0.0
+          }
+        }
+      },
+      "V2_ETF_MULTI_ASSET_ROTATION": {
+        "rating": "RESEARCH_ONLY",
+        "sample": {
+          "win_rate": 0.43333333333333335,
+          "avg_idle_cash_pct": 0.17937336180509636,
+          "with_cash_repo": 0.5476620103629926,
+          "total_return": 0.5438701197107301,
+          "annualized": 0.29370449480464766,
+          "max_drawdown": 0.20799705125442558,
+          "trades": 60,
+          "payoff": 1.5873255644636057,
+          "fees": 610.0
+        },
+        "holdout": {
+          "win_rate": 0.39473684210526316,
+          "avg_idle_cash_pct": 0.27475174446573364,
+          "with_cash_repo": -0.09001047845935783,
+          "total_return": -0.094092388145526,
+          "annualized": -0.08174600725640413,
+          "max_drawdown": 0.26277965226163547,
+          "trades": 38,
+          "payoff": 1.2055942790432501,
+          "fees": 390.0
+        },
+        "waived": {
+          "win_rate": 0.39473684210526316,
+          "avg_idle_cash_pct": 0.2761923639525013,
+          "with_cash_repo": -0.06979942424969188,
+          "total_return": -0.07392462035883118,
+          "annualized": -0.06413041544289322,
+          "max_drawdown": 0.25595625551211987,
+          "trades": 38,
+          "payoff": 1.2698003538335005,
+          "fees": 117.67
+        },
+        "periods": {
+          "Untouched 2023": {
+            "win_rate": 0.29411764705882354,
+            "avg_idle_cash_pct": 0.16367426271975477,
+            "with_cash_repo": -0.041045449334069506,
+            "total_return": -0.04295870922938905,
+            "annualized": -0.0446936009457779,
+            "max_drawdown": 0.16242131584241548,
+            "trades": 34,
+            "payoff": 1.7023584030691004,
+            "fees": 350.0
+          },
+          "IS": {
+            "win_rate": 0.43333333333333335,
+            "avg_idle_cash_pct": 0.17937336180509636,
+            "with_cash_repo": 0.5476620103629926,
+            "total_return": 0.5438701197107301,
+            "annualized": 0.29370449480464766,
+            "max_drawdown": 0.20799705125442558,
+            "trades": 60,
+            "payoff": 1.5873255644636057,
+            "fees": 610.0
+          },
+          "Holdout · V1-Informed": {
+            "win_rate": 0.39473684210526316,
+            "avg_idle_cash_pct": 0.27475174446573364,
+            "with_cash_repo": -0.09001047845935783,
+            "total_return": -0.094092388145526,
+            "annualized": -0.08174600725640413,
+            "max_drawdown": 0.26277965226163547,
+            "trades": 38,
+            "payoff": 1.2055942790432501,
+            "fees": 390.0
+          },
+          "2024": {
+            "win_rate": 0.4444444444444444,
+            "avg_idle_cash_pct": 0.2020997590704085,
+            "with_cash_repo": 0.11413488968238683,
+            "total_return": 0.11180608012654525,
+            "annualized": 0.1166859999840324,
+            "max_drawdown": 0.20799705125442558,
+            "trades": 36,
+            "payoff": 1.619190160978417,
+            "fees": 370.0
+          },
+          "2025": {
+            "win_rate": 0.375,
+            "avg_idle_cash_pct": 0.15243827949884042,
+            "with_cash_repo": 0.3072622695137335,
+            "total_return": 0.3053706528298996,
+            "annualized": 0.3183183082287304,
+            "max_drawdown": 0.12553100496804348,
+            "trades": 32,
+            "payoff": 4.045196419918598,
+            "fees": 330.0
+          },
+          "2026": {
+            "win_rate": 0.39285714285714285,
+            "avg_idle_cash_pct": 0.3014321971129083,
+            "with_cash_repo": -0.056187188876322236,
+            "total_return": -0.05994445039020768,
+            "annualized": -0.06494067488700572,
+            "max_drawdown": 0.2635737546517021,
+            "trades": 28,
+            "payoff": 1.291456940252464,
+            "fees": 290.0
+          }
         }
       }
     },

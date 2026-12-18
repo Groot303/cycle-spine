@@ -67,7 +67,7 @@ def dataset(year,end):
     return days,all_rows,orders,lights
 
 
-def metrics(history,results):
+def metrics(history,results,cash=None):
     peak = history[0]
     dd = 0
     for value in history:
@@ -76,18 +76,24 @@ def metrics(history,results):
     wins = [x for x in results if x>0]
     losses = [-x for x in results if x<0]
     total = history[-1]/history[0]
-    return dict(total_return=total-1,annualized=total**(252/(len(history)-1))-1,
+    repo=sum(int(v//1000)*1000*.015/252 for v in (cash or []))
+    return dict(win_rate=len(wins)/len(results) if results else None,
+                avg_idle_cash_pct=mean(v/e for v,e in zip(cash,history[1:])) if cash else None,
+                with_cash_repo=(history[-1]+repo)/history[0]-1, total_return=total-1,annualized=total**(252/(len(history)-1))-1,
                 max_drawdown=dd,trades=len(results),payoff=mean(wins)/mean(losses) if wins and losses else None)
 
 
 def simulate(data,period,families,mode,adaptive=False):
     days,rows,orders,lights = data
     delisted=json.loads((CACHE/"delist-dates.json").read_text())
+    if any("." not in key for key in delisted):
+        raise ValueError("Rebuild delist-dates.json with qualified stock keys")
     profile = RetailAccountProfile(min_commission=5 if mode=="retail" else 0,
         slippage_bps=0 if mode=="theory" else 25,commission_rate=0 if mode=="theory" else .00025,
         stamp_duty_sell=0 if mode=="theory" else .0005)
     account = RetailAccount(profile,frictionless=mode=="theory")
     marks = []
+    cash = []
     for i,day in enumerate(days):
         if not period[0]<=day<=period[1]:
             continue
@@ -98,7 +104,8 @@ def simulate(data,period,families,mode,adaptive=False):
         held = list(account.positions)
         for c in held:
             pos = account.positions[c]
-            if c in delisted and delisted[c]<=day and c not in today:
+            key=("sh." if c.startswith("6") else "sz.")+c
+            if key in delisted and delisted[key]<=day and c not in today:
                 account.results.append(-pos["cost"])
                 account.losses+=1
                 del account.positions[c]
@@ -119,7 +126,6 @@ def simulate(data,period,families,mode,adaptive=False):
         for _,c,sig,f in ranked:
             if c in reserved or len(reserved)>=profile.max_positions:
                 continue
-            reserved.add(c)
             if c not in today or c not in rows[prior]:
                 continue
             r=today[c]
@@ -130,6 +136,9 @@ def simulate(data,period,families,mode,adaptive=False):
             # Bound opening fills in advance. Reject potential fast boards conservatively.
             if r.open>=price_limits(c,r.preclose,r.st)[1]*.96 and mode!="theory":
                 continue
+            if sig["kind"]=="auction_band" and not sig["min_open_pct"]<=round((r.open/r.preclose-1)*100,6)<=sig["max_open_pct"]:
+                continue
+            reserved.add(c)
             if account.buy(c,day,bar(r),sig)=="FILLED":
                 pos=account.positions[c]
                 pos.update(stop=pos["price"]*(.96 if f==REV else .935),family=f,age=0)
@@ -148,12 +157,21 @@ def simulate(data,period,families,mode,adaptive=False):
             elif r.close>=pos["price"]*1.08 or pos["stop"]>=pos["price"]:
                 pos["stop"]=max(pos["stop"],pos["price"]*1.007,r.ma10*r.close/r.adj)
         account.close_session({})
+        cash.append(account.cash)
         marks.append([day,round(account.equity(),2)])
-    return dict(**metrics(account.equity_history,account.results),fees=round(account.fees,2),curve=marks)
+    return dict(**metrics(account.equity_history,account.results,cash),fees=round(account.fees,2),curve=marks)
 
 
 def main():
     data=dataset(2023,HOLDOUT[1])
+    for year in (2024,2025):
+        next_data=dataset(year,HOLDOUT[1])
+        for i,day in enumerate(data[0]):
+            if i+1 < len(data[0]) and data[0][i+1].startswith(str(year+1)):
+                data[2][day]=next_data[2][day]
+                data[3][day]=next_data[3].get(day,"red")
+            if day>=next_data[0][0]:
+                data[1][day].update(next_data[1][day])
 
     strategies={}
     selected=[]
@@ -174,7 +192,7 @@ def main():
     report=dict(source="BaoStock",universe="300 stocks ranked by prior December mean traded amount, last close <=45, at least 15 active days",selected=selected,strategies=strategies,
         limitations=["Ex-date holdings use total-return-equivalent shares. Daily bars approximate auction and queue fills.","Annual segments restart at initial capital.","Historical holdout informed by v1. ACTIVE_VERIFIED requires prospective validation."])
     report.update(profile=asdict(RetailAccountProfile()),windows={"IS":IS,"Holdout · V1-Informed":HOLDOUT},
-                  pools={str(y):json.loads((CACHE/f"pool-{y}.json").read_text()) for y in (2022,2023)},
+                  pools={str(y):json.loads((CACHE/f"pool-{y}.json").read_text()) for y in (2022,2023,2024,2025)},
                   price_source="BaoStock daily flag 3 OHLC/preclose for fills, flag 2 close for relative signals",
                   ranking="IS positive return, >=12 closes, payoff >=1.5, max drawdown <=12%; ranked orders limited to free slots before next session")
     summary={}

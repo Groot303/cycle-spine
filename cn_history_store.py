@@ -70,14 +70,18 @@ def select_pool(year, workers):
     return [c for _,c in sorted(scores, reverse=True)[:300]]
 
 
+def delist_dates(basic):
+    return {r[0]:r[3] for r in basic if r[4]=="1" and r[3]}
+
+
 def prepare():
     CACHE.mkdir(parents=True,exist_ok=True)
     connect()
     import baostock as bs
     basic=rows(bs.query_stock_basic())
-    (CACHE/"delist-dates.json").write_text(json.dumps({r[0][3:]:r[3] for r in basic if r[3]}))
+    (CACHE/"delist-dates.json").write_text(json.dumps(delist_dates(basic)))
     with ProcessPoolExecutor(8,initializer=connect) as pool:
-        for year,end in [(2023,"2026-12-17"),(2022,"2023-12-29")]:
+        for year,end in [(2022,"2023-12-29"),(2023,"2026-12-17"),(2024,"2026-12-17"),(2025,"2026-12-17")]:
             codes = select_pool(year,pool)
             start = f"{year}-10-01"
             for fields,flag in [(FIELDS,"3"),("date,close","2")]:

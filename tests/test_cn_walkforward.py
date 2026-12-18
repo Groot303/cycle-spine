@@ -14,3 +14,37 @@ class WalkforwardTests(unittest.TestCase):
         self.assertAlmostEqual(result["max_drawdown"], .1)
         self.assertAlmostEqual(result["payoff"], .9)
         self.assertEqual(result["trades"], 2)
+
+    def test_stock_delist_key_preserves_exchange(self):
+        from cn_history_store import delist_dates
+        rows=[["sh.000983","","","2023-01-01","2"],["sz.000983","","","","1"],
+              ["sh.600001","","","2010-01-01","1"]]
+        self.assertEqual(delist_dates(rows),{"sh.600001":"2010-01-01"})
+
+    def test_legacy_and_paper_permissions(self):
+        from cn_execution_plan import lab,build_execution_plan
+        from cn_research import CNResearch
+        from unittest.mock import patch
+        from pathlib import Path
+        import tempfile
+        info=lab()
+        self.assertEqual(info["baseline"]["strategies"]["S3_AUCTION_WEAK_TO_STRONG"]["rating"],"LEGACY_WATCH")
+        research=info["baseline"]["walkforward"]
+        research.update(as_of="2026-12-17",summary={"fixture":{"rating":"CANDIDATE_READY"}},
+            candidates=[dict(code="600001",strategy="fixture",family="fixture",score=1,close=10,
+            signal=dict(kind="auction_band",min_open_pct=1,max_open_pct=2))])
+        with tempfile.TemporaryDirectory() as tmp, patch("cn_execution_plan.lab",return_value=info), patch(
+                "cn_execution_plan.build_cockpit_payload",return_value=dict(date=research["as_of"],environment=dict(traffic_light="green"))):
+            store=CNResearch(Path(tmp)/"plan.sqlite")
+            for mode,count in [("paper",1),("live",0)]:
+                self.assertEqual(len(build_execution_plan(store,mode,loader=lambda s:[])["candidates"]),count)
+
+    def test_weekly_etf_trade_cost(self):
+        from cn_etf_rotation import simulate
+        days=[str(i).zfill(3) for i in range(31)]
+        prices=[1+i*.01 for i in range(25)]+[1.25]*4+[.8,.8]
+        frame={d:{"":(p,p),"qfq":(p,p)} for d,p in zip(days,prices)}
+        result=simulate((days,{"fund":frame}),(days[25],days[30]),"retail")
+        self.assertEqual(result["fees"],10)
+        self.assertEqual(result["trades"],1)
+        self.assertGreater(result["with_cash_repo"],result["total_return"])

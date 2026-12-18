@@ -58,7 +58,7 @@ def build_execution_plan(store, mode="paper", date=None, loader=cached_history):
     if date:
         with store.db() as db:
             saved = db.execute("SELECT payload FROM cn_daily_plans WHERE account_mode=? AND date=?",(mode,date)).fetchone()
-        if saved and json.loads(saved[0]).get("schema_version")==3:
+        if saved and json.loads(saved[0]).get("schema_version")==4:
             return json.loads(saved[0])
     loader = getattr(store,"execution_history",loader)
     cockpit = build_cockpit_payload(store,date)
@@ -150,7 +150,7 @@ def build_execution_plan(store, mode="paper", date=None, loader=cached_history):
                     break
         picks=sorted(picks,key=lambda p:(p["prior_return"],p["code"]),reverse=True)[:4]
     research = baseline.get("walkforward", {})
-    if (day == research.get("as_of") and exposure and not cooldown
+    if (mode == "paper" and day == research.get("as_of") and exposure and not cooldown
             and len(rows)<2 and all(b for _,b in rows)):
         for item in sorted(research["candidates"],key=lambda x:-x["score"]):
             if research["summary"][item["strategy"]]["rating"]!="CANDIDATE_READY":
@@ -167,10 +167,10 @@ def build_execution_plan(store, mode="paper", date=None, loader=cached_history):
                 picks.append(dict(code=code,strategy=item["strategy"],watch_only=True,kind=sig["kind"],
                     trigger=trigger,shares=shares,hard_stop_price=cents(price*(.96 if item["family"]=="V2_OVERSOLD_MEAN_REVERT" else .935)),
                     target_reward_risk=None,buyability="待冻结后前瞻验证",abandon="跳空超出触发区间或盘口封死即放弃"))
-    plan = dict(schema_version=3,date=day, account_mode=mode, equity=cents(equity), light=light,
+    plan = dict(schema_version=4,date=day, account_mode=mode, equity=cents(equity), light=light,
                 exposure_limit=exposure*factor, exposure=held_value/equity if equity>0 else 0,
                 cooldown=cooldown, positions=[risk(p,b,equity) if b and equity>0 else dict(**p,action="行情或资产缺失") for p,b in rows],
-                candidates=picks, reason="择一执行，按剩余额度复核" if picks else reason)
+                candidates=picks[:4], reason="择一执行，按剩余额度复核" if picks else reason)
     return plan
 
 

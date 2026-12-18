@@ -24,7 +24,7 @@ def signals(row, light, rank):
         yield MOM, rank, dict(kind="auction_band", min_open_pct=-2, max_open_pct=3)
     if light == "yellow" and row.deviation < -.06 and row.close > row.open and row.turn >= 1:
         yield REV, -row.deviation, dict(kind="intraday_pullback", target_price=row.close*.99)
-    if light == "green" and rank >= .7 and 2 <= row.turn <= 12 and row.daily < 0:
+    if light == "green" and rank >= .92 and 2 <= row.turn <= 12 and row.daily < 0:
         yield AUC, rank, dict(kind="auction_band", min_open_pct=1.5, max_open_pct=6)
     if light == "green" and row.first_recent and row.daily < 0 and row.turn < row.turn5 and row.adj > row.ma10:
         yield RET, rank, dict(kind="auction_band", min_open_pct=-2, max_open_pct=3)
