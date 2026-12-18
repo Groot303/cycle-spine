@@ -27,6 +27,9 @@ class CNResearch:
         db=sqlite3.connect(self.path,timeout=10);self.path.chmod(0o600);db.row_factory=sqlite3.Row
         try:
             db.executescript('''
+            CREATE TABLE IF NOT EXISTS cn_positions(id INTEGER PRIMARY KEY, account_mode TEXT, code TEXT, name TEXT, shares INTEGER, available_shares INTEGER, cost_price REAL, entry_date TEXT, strategy_id TEXT, thesis TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(account_mode,code));
+            CREATE TABLE IF NOT EXISTS cn_trade_journal(id INTEGER PRIMARY KEY, account_mode TEXT, trade_date TEXT, code TEXT, name TEXT, side TEXT, strategy_id TEXT, planned_price REAL, actual_price REAL, shares INTEGER, fee REAL, pnl REAL, rule_followed INTEGER, note TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS cn_daily_plans(account_mode TEXT, date TEXT, payload TEXT, PRIMARY KEY(account_mode,date));
             CREATE TABLE IF NOT EXISTS snapshots(id INTEGER PRIMARY KEY,date TEXT,observed_at TEXT,payload TEXT);
             CREATE TABLE IF NOT EXISTS raw_sources(id INTEGER PRIMARY KEY,source TEXT,date TEXT,received_at TEXT,digest TEXT,payload TEXT,UNIQUE(source,date,digest));
             CREATE TABLE IF NOT EXISTS daily(date TEXT PRIMARY KEY,observed_at TEXT,payload TEXT);

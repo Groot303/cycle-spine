@@ -200,3 +200,16 @@ dialog input[type=checkbox] { margin-inline-end: 8px; }
   .cockpit-actions { justify-content: flex-start; }
   .cockpit-status { flex-basis: 100%; }
 }
+.view-switch,.execution-sheet{max-width:1440px;margin:auto;padding:12px 16px}
+.view-switch{display:flex;gap:8px}.view-switch [aria-pressed=true]{border-color:#619d89}
+.execution-sheet header,.execution-sheet form{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.execution-sheet section{border-top:1px solid #67807766;margin-top:24px;padding:12px 0}
+.strategy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}
+.strategy-grid>div{border:1px solid #67807766;padding:16px;border-radius:8px}
+.execution-sheet input{display:block;max-width:100%}
+.price-scale{position:relative;margin:18px 8px;height:4px;background:linear-gradient(90deg,#389977,#a59b72,#c66d66)}
+.price-scale i{position:absolute;top:-3px;height:10px;border-left:2px solid currentColor}
+.execution-sheet table{width:100%;font-variant-numeric:tabular-nums}.execution-sheet td:not(:first-child){text-align:right}
+.view-switch{box-sizing:border-box;align-items:center}.view-switch button[aria-pressed=true]{color:var(--text-1);box-shadow:inset 0 -2px #619d89}
+.plan-badge{display:inline-block;border:1px solid currentColor;border-radius:12px;padding:1px 8px;font-size:.78rem;color:#bd9a52}.plan-badge[data-rating=ACTIVE]{color:#579c84}.plan-badge[data-rating=DISABLED_NEGATIVE_EV]{color:#c07979}
+.execution-sheet .strategy-grid table{margin-top:12px}.execution-sheet td,.execution-sheet th{padding:4px 2px}

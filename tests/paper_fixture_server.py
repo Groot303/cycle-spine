@@ -15,7 +15,7 @@ from cn_research import CNResearch
 from cn_routes import research_router
 import tests.test_cn_research as cn_fixtures
 import tests.test_cn_relay as relay_fixtures
-from datetime import timedelta
+from datetime import date, timedelta
 
 app=FastAPI()
 clock=Clock()
@@ -31,6 +31,7 @@ group=StrategyGroup(engine,engine_v2)
 app.include_router(strategy_router(engine,variants={'v1':engine,'v2':engine_v2}))
 cn_clock=cn_fixtures.Clock();cn_clock.now-=timedelta(days=1)
 class CNCalendar:
+    def session(self,day):return date.fromisoformat(day).weekday()<5
     def context(self,now):return {**cn_fixtures.Calendar().context(now),'trade_date':now.date().isoformat()}
 cn_source=cn_fixtures.Source(cn_clock)
 for item in cn_source.rows[:4]:item['payload']['data']['qdate']=20261028
@@ -60,6 +61,13 @@ class UIResearch(CNResearch):
     def relay_report(self,date=None):return relay_store.relay_report(date)
 cn_research=UIResearch(Path(tmp.name)/'research.sqlite',cn_source,CNCalendar(),cn_clock);cn_research.collect()
 cn_clock.now+=timedelta(days=1);cn_source.rows=cn_fixtures.fixtures(cn_clock);cn_research.collect()
+def execution_fixture(symbol):
+    return [dict(date="2026-10-"+str(i).zfill(2), open=12., close=12.4, low=11.9, high=12.6,
+                 volume=100000, turnover_pct=2.5, prev_close=12.2) for i in range(1,30)]
+cn_research.execution_history=execution_fixture
+with cn_research.db() as db:
+    db.execute("INSERT INTO cn_positions(account_mode,code,name,shares,available_shares,cost_price,entry_date,strategy_id,thesis) VALUES(?,?,?,?,?,?,?,?,?)",
+               ("paper","600001","离线示例",500,500,12,"2026-10-01","S1_TREND_CORE_PULLBACK","缩量回踩"))
 app.include_router(research_router(cn_research,lambda: "fixture-cockpit"))
 
 @app.post('/test/relay/{kind}')
