@@ -20,7 +20,7 @@ def history(symbol):
         for flag in ("", "qfq"):
             dest = CACHE/f"{symbol}-{year}-{flag or 'raw'}.json"
             if not dest.exists():
-                url = f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={symbol},day,{start},{end},320,{flag}"
+                url = f"https://ifzq.gtimg.cn/appstock/app/fqkline/get?param={symbol},day,{start},{end},320,{flag}"
                 blob = subprocess.check_output(["curl","-fsSL","--max-time","20",url])
                 data=json.loads(blob)["data"][symbol]
                 records=data.get(flag+"day", data.get("day"))
@@ -116,6 +116,21 @@ def publish():
     path=Path("docs/cn-backtest-v2-walkforward.json")
     report=json.loads(path.read_text())
     report["strategies"][ETF]=out
+    import cn_etf_slow_trend as slow
+    days,frames=data
+    frames=dict(frames)
+    frames[slow.BOND]=history(slow.BOND)
+    if set(frames[slow.BOND])!=set(days):
+        raise ValueError("Incomplete bond calendar")
+    trial={label:{m:slow.simulate(days,frames,period,m) for m in ("retail","no_minimum","theory","stress_25bps")}
+           for label,period in windows.items()}
+    passed=all(v["retail"]["max_drawdown"]<.12 for v in trial.values()) and all(
+        trial[label]["retail"]["total_return"]>(0 if label in ("Untouched 2023","IS","Holdout · V1-Informed") else -.05)
+        for label in windows)
+    trial["rating"]="CANDIDATE_READY" if passed else "RESEARCH_ONLY"
+    report["strategies"][slow.NAME]=trial
+    report["slow_rotation_notes"]="Prior close 40-day log return / 20-day daily volatility, MA20/60, every 15 sessions. Two half budgets merge when identical. Unaffordable 100-unit lots remain cash. ETF ex-distributions approximated from opening adjustment factors."
+
     from cn_walkforward_lab import dataset,simulate as stock_sim,metrics
     from cn_strategies_v2 import AUC
     stocks=dataset(2023,HOLDOUT[1])

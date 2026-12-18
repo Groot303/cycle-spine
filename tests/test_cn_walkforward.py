@@ -53,3 +53,20 @@ class WalkforwardTests(unittest.TestCase):
         from cn_walkforward_lab import confirmed_delist
         self.assertFalse(confirmed_delist("2026-12-17","2024-05-01","2026-12-17"))
         self.assertFalse(confirmed_delist("2023-12-29","2025-05-01","2023-12-29"))
+
+    def test_slow_trend_fallback_and_combined_bond_lot(self):
+        from cn_etf_slow_trend import ATTACK,BOND,targets,simulate
+        features={c:(-1,False,False) for c in (*ATTACK,BOND)}
+        self.assertEqual(targets(features),(BOND,BOND))
+        days=[str(i).zfill(3) for i in range(80)]
+        frames={c:{d:{"":(110,110),"qfq":(110,110)} for d in days} for c in features}
+        out=simulate(days,frames,(days[60],days[-1]),"retail")
+        self.assertEqual(out["fees"],5)
+        self.assertEqual(out["trades"],0)
+        self.assertAlmostEqual(out["curve"][-1][1],13751.15-11-5)
+
+    def test_risk_adjusted_selection_requires_both_trends(self):
+        from cn_etf_slow_trend import ATTACK,BOND,targets
+        f={c:(0,False,False) for c in (*ATTACK,BOND)}
+        f.update(sh510300=(5,True,False),sh518880=(2,True,True),sh511010=(1,True,True))
+        self.assertEqual(targets(f),("sh518880","sh518880"))

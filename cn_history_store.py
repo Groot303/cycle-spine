@@ -37,11 +37,13 @@ def bars(code, start, end, fields, flag):
                 end_date=end, frequency="d", adjustflag=flag))
 
 
-def load_job(job):
+def load_job(job, offline=False):
     code, start, end, fields, flag = job
     key = hashlib.sha256("|".join(job).encode()).hexdigest()
     dest = CACHE / (key + ".csv.gz")
     if not dest.exists():
+        if offline:
+            raise FileNotFoundError(f"Missing cached bars for {code} {start} to {end}: {dest}")
         data = bars(*job)
         tmp = dest.with_suffix(f".{os.getpid()}.tmp")
         with gzip.open(tmp, "wt", newline="") as out:

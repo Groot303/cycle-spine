@@ -17,7 +17,7 @@ HOLDOUT = ("2025-10-01","2026-12-17")
 
 def frame(code, year, end):
     def read(fields, flag):
-        _, rows = load_job((code,f"{year}-10-01",end,fields,flag))
+        _, rows = load_job((code,f"{year}-10-01",end,fields,flag),offline=True)
         df = pd.DataFrame(rows, columns=fields.split(",")).set_index("date")
         return df.apply(pd.to_numeric, errors="coerce")
     df = read(FIELDS,"3")

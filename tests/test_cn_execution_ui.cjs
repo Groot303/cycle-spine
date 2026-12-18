@@ -24,6 +24,14 @@ const fs=require('node:fs');
       await page.getByRole('button',{name:'执行单 & 持仓风控'}).click();
       await page.getByText(/离线示例/).waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      const grid=page.locator('.walkforward-grid');
+      const card=grid.locator(':scope > div').filter({hasText:'ETF 双舱慢趋势'});
+      for (const text of ['2023 外推','IS','历史留出','研究观察','胜率','回撤']) {
+        await card.getByText(text,{exact:true}).waitFor();
+      }
+      const table=card.locator('table');
+      const overflow=await table.evaluate(t=>({width:t.parentElement.clientWidth,scroll:t.parentElement.scrollWidth}));
+      if(label==='desktop') assert.ok(overflow.width>=overflow.scroll,'desktop card clips metrics');
       assert.deepEqual(errors,[]);
       if(process.env.SCREENSHOT_DIR){
         fs.mkdirSync(process.env.SCREENSHOT_DIR,{recursive:true});
