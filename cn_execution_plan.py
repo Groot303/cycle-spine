@@ -149,6 +149,24 @@ def build_execution_plan(store, mode="paper", date=None, loader=cached_history):
                                 buyability="条件成交",abandon="未触发、封死或可用资金不足即放弃"))
                     break
         picks=sorted(picks,key=lambda p:(p["prior_return"],p["code"]),reverse=True)[:4]
+    research = baseline.get("walkforward", {})
+    if (day == research.get("as_of") and exposure and not cooldown
+            and len(rows)<2 and all(b for _,b in rows)):
+        for item in sorted(research["candidates"],key=lambda x:-x["score"]):
+            if research["summary"][item["strategy"]]["rating"]!="CANDIDATE_READY":
+                continue
+            code, sig = item["code"], item["signal"]
+            if code in {p["code"] for p,_ in rows} or any(p["code"]==code for p in picks):
+                continue
+            close=item["close"]
+            trigger=([sig["target_price"]]*2 if sig["kind"]=="intraday_pullback" else
+                     [cents(close*(1+sig[k]/100)) for k in ("min_open_pct","max_open_pct")])
+            price=cents(max(trigger)*1.0025)
+            shares=int((funds-profile.fee(max(0,funds)))/price/100)*100
+            if shares>=100 and price<=45:
+                picks.append(dict(code=code,strategy=item["strategy"],watch_only=True,kind=sig["kind"],
+                    trigger=trigger,shares=shares,hard_stop_price=cents(price*(.96 if item["family"]=="V2_OVERSOLD_MEAN_REVERT" else .935)),
+                    target_reward_risk=None,buyability="待冻结后前瞻验证",abandon="跳空超出触发区间或盘口封死即放弃"))
     plan = dict(schema_version=3,date=day, account_mode=mode, equity=cents(equity), light=light,
                 exposure_limit=exposure*factor, exposure=held_value/equity if equity>0 else 0,
                 cooldown=cooldown, positions=[risk(p,b,equity) if b and equity>0 else dict(**p,action="行情或资产缺失") for p,b in rows],

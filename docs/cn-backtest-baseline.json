@@ -408,5 +408,146 @@
       },
       "rating": "WATCH"
     }
+  },
+  "walkforward": {
+    "as_of": "2026-12-17",
+    "summary": {
+      "V2_MOMENTUM_LEADER_SWING": {
+        "rating": "RESEARCH_ONLY",
+        "sample": {
+          "total_return": -0.0933209222501391,
+          "annualized": -0.05643356384042819,
+          "max_drawdown": 0.26978846854347716,
+          "trades": 32,
+          "payoff": 1.1437743816685693,
+          "fees": 379.74
+        },
+        "holdout": {
+          "total_return": 0.046861535217054495,
+          "annualized": 0.040314589244800914,
+          "max_drawdown": 0.16994177455774329,
+          "trades": 18,
+          "payoff": 1.1159533290635182,
+          "fees": 233.51
+        },
+        "waived": {
+          "total_return": 0.05733847714554785,
+          "annualized": 0.04929365176500977,
+          "max_drawdown": 0.16562993986129015,
+          "trades": 18,
+          "payoff": 1.156979401137096,
+          "fees": 89.44
+        }
+      },
+      "V2_OVERSOLD_MEAN_REVERT": {
+        "rating": "RESEARCH_ONLY",
+        "sample": {
+          "total_return": -0.22821291310181335,
+          "annualized": -0.14238446364160584,
+          "max_drawdown": 0.24029408449475131,
+          "trades": 46,
+          "payoff": 0.883678220728122,
+          "fees": 536.39
+        },
+        "holdout": {
+          "total_return": -0.09641375448598843,
+          "annualized": -0.08377703838749462,
+          "max_drawdown": 0.19193064813039995,
+          "trades": 35,
+          "payoff": 2.0429404845170724,
+          "fees": 414.8
+        },
+        "waived": {
+          "total_return": -0.05897397672194682,
+          "annualized": -0.05110567734349836,
+          "max_drawdown": 0.18735161864002425,
+          "trades": 35,
+          "payoff": 2.3791514960638818,
+          "fees": 111.96
+        }
+      },
+      "V2_AUCTION_WEAK_TO_STRONG": {
+        "rating": "RESEARCH_ONLY",
+        "sample": {
+          "total_return": 0.08405333372117973,
+          "annualized": 0.04901807965482674,
+          "max_drawdown": 0.1502500398556259,
+          "trades": 14,
+          "payoff": 3.7168014890113823,
+          "fees": 165.17
+        },
+        "holdout": {
+          "total_return": 0.11731673350956107,
+          "annualized": 0.1004664569480267,
+          "max_drawdown": 0.07226013824298327,
+          "trades": 7,
+          "payoff": 1.9676499003683352,
+          "fees": 84.76
+        },
+        "waived": {
+          "total_return": 0.12136512218978046,
+          "annualized": 0.10390672872164819,
+          "max_drawdown": 0.07057955152841755,
+          "trades": 7,
+          "payoff": 2.039663077636392,
+          "fees": 29.09
+        }
+      },
+      "V2_FIRST_BOARD_RETEST": {
+        "rating": "RESEARCH_ONLY",
+        "sample": {
+          "total_return": -0.023295506194027427,
+          "annualized": -0.013879081824153428,
+          "max_drawdown": 0.16277197398645427,
+          "trades": 26,
+          "payoff": 1.4669245728320952,
+          "fees": 306.23
+        },
+        "holdout": {
+          "total_return": -0.04974783927162452,
+          "annualized": -0.04308219015805026,
+          "max_drawdown": 0.14101325904483386,
+          "trades": 12,
+          "payoff": 0.6558209928285368,
+          "fees": 152.09
+        },
+        "waived": {
+          "total_return": -0.0425833475745665,
+          "annualized": -0.036858970189249995,
+          "max_drawdown": 0.13521476003462762,
+          "trades": 12,
+          "payoff": 0.6944319404102481,
+          "fees": 55.57
+        }
+      },
+      "V2_ADAPTIVE_PORTFOLIO": {
+        "rating": "RESEARCH_ONLY",
+        "sample": {
+          "total_return": 0.0,
+          "annualized": 0.0,
+          "max_drawdown": 0,
+          "trades": 0,
+          "payoff": null,
+          "fees": 0.0
+        },
+        "holdout": {
+          "total_return": 0.0,
+          "annualized": 0.0,
+          "max_drawdown": 0,
+          "trades": 0,
+          "payoff": null,
+          "fees": 0.0
+        },
+        "waived": {
+          "total_return": 0.0,
+          "annualized": 0.0,
+          "max_drawdown": 0,
+          "trades": 0,
+          "payoff": null,
+          "fees": 0.0
+        }
+      }
+    },
+    "candidates": []
   }
 }
