@@ -1,6 +1,6 @@
 #!/bin/bash
 # chan-monitor deploy executor v2.1
-# ff-only 拉取 -> requirements 同步(快照回滚) -> unit/Caddyfile 同步 -> api.py 语法检查 -> 重启 -> 健康检查 -> 失败回滚(代码+依赖+unit+Caddy)
+# ff-only 拉取 -> requirements 同步(快照回滚) -> unit/Caddyfile 同步 -> 根目录 Python 文件语法检查 -> 重启 -> 健康检查 -> 失败回滚(代码+依赖+unit+Caddy)
 set -uo pipefail
 
 REPO=/opt/chan-monitor/repo
@@ -72,7 +72,7 @@ if echo "$CHANGED" | grep -qx "requirements.txt"; then
   NEED_RESTART=1
 fi
 
-if echo "$CHANGED" | grep -Exq '(api|spine_static)\.py'; then NEED_RESTART=1; fi
+if grep -Exq '[^/]+\.py' <<< "$CHANGED"; then NEED_RESTART=1; fi
 
 rollback() {
   log "rolling back to $PREV"
@@ -87,7 +87,7 @@ rollback() {
 }
 
 if [ "$NEED_RESTART" = "1" ]; then
-  if ! python3 -m py_compile api.py spine_static.py 2>>"$LOG"; then log "ABORT: API syntax error"; rollback; fi
+  if ! python3 -m py_compile ./*.py 2>>"$LOG"; then log "ABORT: API syntax error"; rollback; fi
   systemctl restart chan-api >>"$LOG" 2>&1
   sleep 6
   if curl -sf -o /dev/null http://127.0.0.1:8000/api/health; then log "OK restarted at $REMOTE"; else log "health FAILED"; rollback; fi
