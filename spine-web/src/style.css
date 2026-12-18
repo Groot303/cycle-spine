@@ -213,6 +213,9 @@ dialog input[type=checkbox] { margin-inline-end: 8px; }
 .view-switch{box-sizing:border-box;align-items:center}.view-switch button[aria-pressed=true]{color:var(--text-1);box-shadow:inset 0 -2px #619d89}
 .plan-badge{display:inline-block;border:1px solid currentColor;border-radius:12px;padding:1px 8px;font-size:.78rem;color:#bd9a52}.plan-badge[data-rating=ACTIVE]{color:#579c84}.plan-badge[data-rating=DISABLED_NEGATIVE_EV]{color:#c07979}
 .execution-sheet .strategy-grid table{margin-top:12px}.execution-sheet td,.execution-sheet th{padding:4px 2px}
-.execution-sheet .walkforward-grid{grid-template-columns:repeat(2,minmax(420px,1fr))}
-.walkforward-grid>div{min-width:0}
-@media(max-width:1000px){.execution-sheet .walkforward-grid{grid-template-columns:minmax(0,1fr)}}
+.execution-sheet .walkforward-grid,.execution-sheet .v3-fullmarket-grid{grid-template-columns:repeat(2,minmax(420px,1fr))}
+.walkforward-grid>div,.v3-fullmarket-grid>div{min-width:0}
+.v3-table-wrap{overflow-x:auto;margin-top:8px}
+.v3-note{font-size:.86rem;opacity:.85;line-height:1.5;margin:6px 0}
+.plan-badge[data-rating=RESEARCH_ONLY]{color:#bd9a52}.plan-badge[data-rating=CANDIDATE_READY]{color:#579c84}.plan-badge[data-rating=REGULATORY_MONITOR]{color:#d16d6a}
+@media(max-width:1000px){.execution-sheet .walkforward-grid,.execution-sheet .v3-fullmarket-grid{grid-template-columns:minmax(0,1fr)}}

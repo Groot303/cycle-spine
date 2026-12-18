@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import mean
 from cn_backtest_runner import history, CACHE
 from cn_cycle_engine import build_cockpit_payload
+from cn_hithink_client import cached_call, fetch_abnormal_monitor_list, fetch_limit_up_statistics
 from cn_real_fill_sim import RetailAccountProfile, cents, price_limits
 from cn_research import CNResearch
 from cn_strategies import candidate
@@ -16,8 +17,13 @@ BASE = Path(__file__).resolve().parent
 
 
 def lab():
-    return dict(profile=asdict(RetailAccountProfile()), baseline=json.loads(
-        (BASE / "docs/cn-backtest-baseline.json").read_text()))
+    v3_path = BASE / "docs/cn-backtest-v3-fullmarket.json"
+    v3_data = json.loads(v3_path.read_text(encoding="utf-8")) if v3_path.is_file() else None
+    return dict(
+        profile=asdict(RetailAccountProfile()),
+        baseline=json.loads((BASE / "docs/cn-backtest-baseline.json").read_text(encoding="utf-8")),
+        v3_fullmarket=v3_data,
+    )
 
 
 def ledger(store, mode, trades=False):
@@ -54,7 +60,71 @@ def cached_history(symbol):
     return json.loads(path.read_text()) if path.exists() else []
 
 
-def build_execution_plan(store, mode="paper", date=None, loader=cached_history):
+def _annotate_regulatory_monitor(items, monitor_data, *, is_position=True):
+    by_code = (monitor_data or {}).get("by_code") or {}
+    monitored = []
+    for item in items:
+        rec = by_code.get(str(item.get("code") or ""))
+        if rec:
+            label = rec.get("monitor_label") or "重点监控"
+            item["regulatory_monitor"] = dict(
+                monitor_label=label,
+                monitor_type=rec.get("monitor_type"),
+                start_date_ms=rec.get("start_date_ms"),
+                end_date_ms=rec.get("end_date_ms"),
+            )
+            monitored.append(item["code"])
+            if is_position:
+                if not item.get("warning"):
+                    item["warning"] = "REGULATORY_MONITOR"
+                item["action"] = f"{item.get('action', '')}【同花顺官方监管提示：{label}期】"
+            else:
+                item["abandon"] = f"{item.get('abandon', '')}【同花顺官方监管提示：{label}期，严防停牌/核查】"
+        else:
+            item["regulatory_monitor"] = None
+    return monitored
+
+
+def _fetch_hithink_enrichment(store, day, date_param, monitor_provider=None, stats_provider=None):
+    recent_live = date_param is None and day and day >= (Date.today() - timedelta(days=3)).isoformat()
+    mon_fn = monitor_provider or getattr(store, "hithink_monitor", None)
+    stat_fn = stats_provider or getattr(store, "hithink_stats", None)
+    monitor_data = None
+    stats_data = None
+    try:
+        if mon_fn is not None:
+            monitor_data = mon_fn()
+        elif recent_live:
+            monitor_data = cached_call(
+                "abnormal_monitor_current",
+                lambda: fetch_abnormal_monitor_list(timeout=3.0),
+            )
+    except Exception:
+        monitor_data = None
+    try:
+        if stat_fn is not None:
+            stats_data = stat_fn()
+        elif recent_live:
+            stats_data = cached_call(
+                f"limit_up_stats_{day}",
+                lambda: fetch_limit_up_statistics(timeout=3.0),
+            )
+    except Exception:
+        stats_data = None
+    stats_summary = None
+    if isinstance(stats_data, dict):
+        stats_summary = dict(
+            trade_date=stats_data.get("trade_date"),
+            seal_rate=stats_data.get("seal_rate"),
+            open_stock_count=stats_data.get("open_stock_count"),
+            limit_up_stock_count=stats_data.get("limit_up_stock_count"),
+            touched_limit_up_stock_count=stats_data.get("touched_limit_up_stock_count"),
+            exact_boards=stats_data.get("exact_boards"),
+        )
+    return monitor_data, stats_summary
+
+
+def build_execution_plan(store, mode="paper", date=None, loader=cached_history, monitor_provider=None, stats_provider=None):
     if date:
         with store.db() as db:
             saved = db.execute("SELECT payload FROM cn_daily_plans WHERE account_mode=? AND date=?",(mode,date)).fetchone()
@@ -167,10 +237,33 @@ def build_execution_plan(store, mode="paper", date=None, loader=cached_history):
                 picks.append(dict(code=code,strategy=item["strategy"],watch_only=True,kind=sig["kind"],
                     trigger=trigger,shares=shares,hard_stop_price=cents(price*(.96 if item["family"]=="V2_OVERSOLD_MEAN_REVERT" else .935)),
                     target_reward_risk=None,buyability="待冻结后前瞻验证",abandon="跳空超出触发区间或盘口封死即放弃"))
-    plan = dict(schema_version=4,date=day, account_mode=mode, equity=cents(equity), light=light,
-                exposure_limit=exposure*factor, exposure=held_value/equity if equity>0 else 0,
-                cooldown=cooldown, positions=[risk(p,b,equity) if b and equity>0 else dict(**p,action="行情或资产缺失") for p,b in rows],
-                candidates=picks[:4], reason="择一执行，按剩余额度复核" if picks else reason)
+    positions_out = [risk(p,b,equity) if b and equity>0 else dict(**p,action="行情或资产缺失") for p,b in rows]
+    candidates_out = picks[:4]
+    monitor_data, stats_summary = _fetch_hithink_enrichment(
+        store, day, date, monitor_provider=monitor_provider, stats_provider=stats_provider
+    )
+    monitored_holdings = _annotate_regulatory_monitor(positions_out, monitor_data, is_position=True)
+    monitored_candidates = _annotate_regulatory_monitor(candidates_out, monitor_data, is_position=False)
+    plan = dict(
+        schema_version=4,
+        date=day,
+        account_mode=mode,
+        equity=cents(equity),
+        light=light,
+        exposure_limit=exposure*factor,
+        exposure=held_value/equity if equity>0 else 0,
+        cooldown=cooldown,
+        positions=positions_out,
+        candidates=candidates_out,
+        reason="择一执行，按剩余额度复核" if picks else reason,
+        hithink_official=dict(
+            monitor_available=monitor_data is not None,
+            monitor_total=monitor_data.get("total") if isinstance(monitor_data, dict) else None,
+            monitored_holdings=monitored_holdings,
+            monitored_candidates=monitored_candidates,
+            limit_up_statistics=stats_summary,
+        ),
+    )
     return plan
 
 

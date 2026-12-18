@@ -24,6 +24,20 @@ const fs=require('node:fs');
       await page.getByRole('button',{name:'执行单 & 持仓风控'}).click();
       await page.getByText(/离线示例/).waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      const v3=page.getByTestId('v3-fullmarket');
+      await v3.getByText('v3 全市场 5,000+ 股 + 真实情绪周期（2021–2026）').waitFor();
+      for (const text of ['全市场情绪共振容量龙头','全市场真实冰点破局先锋','全市场容量趋势中军波段','全市场情绪绿灯缩量低吸','双轨组合（ETF双舱+绿灯个股狙击）']) {
+        await v3.getByText(text).first().waitFor();
+      }
+      if(label==='desktop'){
+        const v3Tables=v3.locator('.v3-fullmarket-grid table');
+        const cnt=await v3Tables.count();
+        assert.ok(cnt>=4,'expected 4 v3 strategy tables');
+        for(let i=0;i<cnt;i++){
+          const ov=await v3Tables.nth(i).evaluate(t=>({width:t.parentElement.clientWidth,scroll:t.parentElement.scrollWidth}));
+          assert.ok(ov.width>=ov.scroll,'desktop v3 card clips metrics: '+JSON.stringify(ov));
+        }
+      }
       const grid=page.locator('.walkforward-grid');
       const card=grid.locator(':scope > div').filter({hasText:'ETF 双舱慢趋势'});
       for (const text of ['2023 外推','IS','历史留出','研究观察','胜率','回撤']) {
