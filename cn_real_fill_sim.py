@@ -4,11 +4,11 @@ from decimal import Decimal, ROUND_HALF_UP
 
 
 def cents(value):
-    return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    return float(Decimal(str(round(value, 10))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 def price_limits(code, previous_close, st=False):
-    rate = 5 if st else 30 if code.startswith(("8", "4", "92")) else 20 if code.startswith(("300", "301", "688")) else 10
+    rate = 30 if code.startswith(("8", "4", "92")) else 20 if code.startswith(("300", "301", "688", "689")) else 5 if st else 10
     prev = Decimal(str(previous_close))
     return tuple(cents(prev * (100 + sign * rate) / 100) for sign in (-1, 1))
 
@@ -32,7 +32,8 @@ class RetailAccountProfile:
 
 
 class RetailAccount:
-    def __init__(self, profile=None):
+    def __init__(self, profile=None, frictionless=False):
+        self.frictionless = frictionless
         self.profile = profile or RetailAccountProfile()
         self.cash = self.profile.initial_capital
         self.positions = {}
@@ -50,8 +51,7 @@ class RetailAccount:
             return "UNFILLED_ACCOUNT"
         down, up = price_limits(code, bar["prev_close"], bar.get("st", False))
         opening, low, high = bar["open"], bar["low"], bar["high"]
-        if opening >= up * .998 and (low >= up * .998 or bar["turnover_pct"] < 1.5):
-            return "UNFILLED_ONE_WORD"
+        turnover = bar.get("turnover_pct")
         kind = signal["kind"]
         if kind == "auction_band":
             pct = round((opening / bar["prev_close"] - 1) * 100, 6)
@@ -59,7 +59,7 @@ class RetailAccount:
                 return "UNFILLED_OUT_OF_BAND"
             raw = opening
         elif kind == "intraday_pullback":
-            if low > signal["target_price"] or high <= down * 1.002:
+            if low > signal["target_price"] or (not self.frictionless and high <= down * 1.002):
                 return "UNFILLED_NO_TRIGGER"
             raw = min(opening, signal["target_price"])
         elif kind in ("turnover_board", "overnight_board"):
@@ -68,6 +68,11 @@ class RetailAccount:
             raw = up
         else:
             raise ValueError(kind)
+        if not self.frictionless:
+            if opening >= up * .998 and (low >= up*.998 or (turnover is not None and turnover < 1.5)):
+                return "UNFILLED_ONE_WORD"
+            if kind in ("turnover_board","overnight_board") and (low >= up*.998 or high-low < up*.025):
+                return "UNFILLED_FAST_BOARD"
         price = min(high, up, cents(raw * (1 + p.slippage_bps / 10000)))
         equity = self.equity()
         factor = .5 if self.losses >= 2 else 1.
@@ -94,11 +99,11 @@ class RetailAccount:
         if not pos["locked"] and bar["low"] > pos["stop"]:
             return "HELD"
         down, _ = price_limits(code, bar["prev_close"], bar.get("st", False))
-        if bar["open"] <= down * 1.002 and bar["high"] <= down * 1.002:
+        if not self.frictionless and bar["open"] <= down * 1.002 and bar["high"] <= down * 1.002:
             pos["locked"] = True
             return "HELD_LOCKED_LIMIT_DOWN"
         raw = bar["open"] if pos["locked"] else min(bar["open"], pos["stop"])
-        price = max(down, bar["low"], cents(raw * (1 - self.profile.slippage_bps / 10000)))
+        price = max(0 if self.frictionless else down, bar["low"], cents(raw * (1 - self.profile.slippage_bps / 10000)))
         amount = price * pos["shares"]
         fee = self.profile.fee(amount, sell=True)
         pnl = cents(amount - fee - pos["cost"])

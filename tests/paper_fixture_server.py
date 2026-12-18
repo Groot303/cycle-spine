@@ -15,7 +15,7 @@ from cn_research import CNResearch
 from cn_routes import research_router
 import tests.test_cn_research as cn_fixtures
 import tests.test_cn_relay as relay_fixtures
-from datetime import timedelta
+from datetime import date, timedelta
 
 app=FastAPI()
 clock=Clock()
@@ -31,6 +31,7 @@ group=StrategyGroup(engine,engine_v2)
 app.include_router(strategy_router(engine,variants={'v1':engine,'v2':engine_v2}))
 cn_clock=cn_fixtures.Clock();cn_clock.now-=timedelta(days=1)
 class CNCalendar:
+    def session(self,day):return date.fromisoformat(day).weekday()<5
     def context(self,now):return {**cn_fixtures.Calendar().context(now),'trade_date':now.date().isoformat()}
 cn_source=cn_fixtures.Source(cn_clock)
 for item in cn_source.rows[:4]:item['payload']['data']['qdate']=20261028

@@ -31,7 +31,7 @@ function App() {
     <HeaderBar date={date} dates={dates} status={status} unlocked={unlocked} selectDate={selectDate}
       retry={() => void refresh()} changeAuth={() => unlocked ? setToken(null) : setModal({ kind: 'auth' })} />
     <nav className="view-switch"><button aria-pressed={!execution} onClick={()=>setExecution(false)}>周期驾驶舱</button><button aria-pressed={execution} onClick={()=>setExecution(true)}>执行单 &amp; 持仓风控</button></nav>
-    {execution && <ExecutionPlan date={date} token={token}/>}
+    {execution && <ExecutionPlan unlocked={unlocked} date={date} token={token}/>}
     {!execution && data && <div className="cockpit-content">
       <EnvironmentBanner data={data.environment} />
       <CyclePanorama data={data.month_panorama} selected={data.date} selectDate={selectDate}

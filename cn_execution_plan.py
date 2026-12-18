@@ -1,10 +1,12 @@
 """Position ledger and nightly execution sheet."""
 import argparse
 import json
+from math import ceil
+from datetime import date as Date, timedelta
 from dataclasses import asdict
 from pathlib import Path
 from statistics import mean
-from cn_backtest_runner import history
+from cn_backtest_runner import history, CACHE
 from cn_cycle_engine import build_cockpit_payload
 from cn_real_fill_sim import RetailAccountProfile, cents, price_limits
 from cn_research import CNResearch
@@ -33,22 +35,30 @@ def risk(position, bars, equity):
     break_even = (c*position["shares"] + RetailAccountProfile().fee(c*position["shares"],sell=True)
                   + RetailAccountProfile().fee(c*position["shares"])) / position["shares"] / .9975
     weight = last * position["shares"] / equity
-    peak = max([c]+[b["close"] for b in bars if b["date"] >= position["entry_date"]])
-    stop = cents(max(c*.95, min(last,low)))
+    peak = max([c]+[(b["close"] if b["date"]==position["entry_date"] else b["high"]) for b in bars if b["date"] >= position["entry_date"]])
+    stop = cents(c*.95)
+    floor = ceil(max(break_even,c*1.006)*100)/100
     return dict(**position, current=last, ma5=cents(mean(b["close"] for b in bars[-5:])),
                 ma10=cents(mean(b["close"] for b in bars[-10:])), five_day_low=low, five_day_high=high,
                 limit_up_closes=[b["close"] for b in bars[-10:] if b["close"]==price_limits(position["code"],b["prev_close"])[1]],
-                pnl_pct=100*(last/c-1), weight=weight, warning="OVERWEIGHT" if weight>.45 else "",
+                pnl_pct=100*(last/c-1), weight=weight, warning="BREACHED_HARD_STOP" if last<=stop else "OVERWEIGHT" if weight>.45 else "",
+                trim_shares_to_limit=min(position["shares"],max(0,100*ceil((position["shares"]-.45*equity/last)/100))),
                 auction_line=cents(max(stop,last*.97)), hard_stop_price=stop, trim_price=cents((high+last)/2),
-                trail_or_breakeven_price=cents(max(stop, peak*.95 if peak>=1.1*c else max(c*1.006,break_even) if peak>=1.05*c else stop)),
-                breakout_hold_price=cents(high+.01), action="反抽减仓至单票上限" if weight>.45 else "跌破硬止损按可卖数量退出")
+                breakeven_trigger_price=cents(c*1.05),breakeven_price=floor,
+                trail_or_breakeven_price=max(floor,cents(peak*.95)) if peak>=1.1*c else floor if peak>=1.05*c else None,
+                breakout_hold_price=cents(high+.01), action="已破硬止损，次日竞价或开盘按可卖股数退出" if last<=stop else "反抽减仓至单票上限" if weight>.45 else "跌破硬止损按可卖数量退出")
 
 
-def build_execution_plan(store, mode="paper", date=None, loader=history):
+def cached_history(symbol):
+    path=CACHE/(symbol+".json")
+    return json.loads(path.read_text()) if path.exists() else []
+
+
+def build_execution_plan(store, mode="paper", date=None, loader=cached_history):
     if date:
         with store.db() as db:
             saved = db.execute("SELECT payload FROM cn_daily_plans WHERE account_mode=? AND date=?",(mode,date)).fetchone()
-        if saved:
+        if saved and json.loads(saved[0]).get("schema_version")==2:
             return json.loads(saved[0])
     loader = getattr(store,"execution_history",loader)
     cockpit = build_cockpit_payload(store,date)
@@ -60,10 +70,10 @@ def build_execution_plan(store, mode="paper", date=None, loader=history):
     rows = []
     equity = RetailAccountProfile().initial_capital
     trades = [t for t in ledger(store,mode,True) if t["trade_date"]<=day]
-    equity += sum((t["pnl"] or 0) for t in trades)
+    equity += sum((t["pnl"] or 0)-(t["fee"] or 0) for t in trades)
     for p in positions:
         code = p["code"]
-        bars = [b for b in loader(("sh" if code.startswith("6") else "sz")+code) if b["date"]<=day]
+        bars = [b for b in loader(("bj" if code.startswith(("8","4","92")) else "sh" if code.startswith("6") else "sz")+code) if b["date"]<=day]
         if bars:
             equity += (bars[-1]["close"]-p["cost_price"])*p["shares"]
         rows.append((p,bars))
@@ -77,17 +87,39 @@ def build_execution_plan(store, mode="paper", date=None, loader=history):
         if any(any(r.get("equity") and equity <= r["equity"]*(1-cut) for r in prior[:n-1])
                for n,cut in ((5,.03),(20,.05))):
             cooldown = 3
+    if trades:
+        net={}
+        for trade in trades:
+            d=trade["trade_date"]
+            net[d]=net.get(d,0)+trade["pnl"]-trade["fee"]
+        # Use the exchange session calendar for gaps and holiday expiry.
+        first=Date.fromisoformat(min(net))
+        value=RetailAccountProfile().initial_capital
+        marks=[value]
+        remaining=0
+        while first<=Date.fromisoformat(day):
+            d=first.isoformat()
+            first+=timedelta(days=1)
+            if d not in net and not store.calendar.session(d):
+                continue
+            value+=net.get(d,0)
+            marks.append(value)
+            if remaining:
+                remaining-=1
+            elif any(value<=max(marks[-n:])*(1-cut) for n,cut in ((5,.03),(20,.05))):
+                remaining=3
+        cooldown=max(cooldown,remaining)
     sales = sorted((t for t in trades if t["side"]=="sell"),key=lambda t:(t["trade_date"],t["id"]),reverse=True)
-    factor = .5 if len(sales)>=2 and all(t["pnl"]<0 for t in sales[:2]) else 1
+    factor = .5 if len(sales)>=2 and all(t["pnl"]-t["fee"]<0 for t in sales[:2]) else 1
     profile = RetailAccountProfile()
     funds = min(equity * exposure * factor-held_value,equity*.45*factor)
     picks = []
     baseline = lab()["baseline"]
-    active = [k for k,v in baseline["strategies"].items() if v["rating"]=="ACTIVE"]
+    active = [k for k,v in baseline["strategies"].items() if v["rating"]=="ACTIVE" or (mode=="paper" and v["rating"]=="WATCH")]
     reason = "未出现满足条件的信号"
     if not exposure or cooldown or not active or len(rows)>=2 or any(not b for p,b in rows):
         reason = ("冷静期只卖不买" if cooldown else "环境禁止开仓" if not exposure else
-                  "当前无 ACTIVE 级策略" if not active else "持仓额度已满或行情缺失")
+                  "当前无可启用策略，禁止开仓" if not active else "持仓额度已满或行情缺失")
     else:
         for prefix in ("sh600","sz000","sz300"):
             for number in range(1,81):
@@ -112,7 +144,7 @@ def build_execution_plan(store, mode="paper", date=None, loader=history):
                     size = int((funds-profile.fee(max(0,funds)))/price/100)*100
                     if size<100 or price>45:
                         continue
-                    picks.append(dict(code=code,strategy=strategy,kind=kind,trigger=[lo,hi],
+                    picks.append(dict(watch_only=baseline["strategies"][strategy]["rating"]=="WATCH",code=code,strategy=strategy,kind=kind,trigger=[lo,hi],
                                 shares=size,hard_stop_price=cents(price*.95),target_reward_risk=2,
                                 buyability="条件成交",abandon="未触发、封死或可用资金不足即放弃"))
                     break
@@ -120,7 +152,7 @@ def build_execution_plan(store, mode="paper", date=None, loader=history):
                     break
             if len(picks)==4:
                 break
-    plan = dict(date=day, account_mode=mode, equity=cents(equity), light=light,
+    plan = dict(schema_version=2,date=day, account_mode=mode, equity=cents(equity), light=light,
                 exposure_limit=exposure*factor, exposure=held_value/equity if equity>0 else 0,
                 cooldown=cooldown, positions=[risk(p,b,equity) if b and equity>0 else dict(**p,action="行情或资产缺失") for p,b in rows],
                 candidates=picks, reason="择一执行，按剩余额度复核" if picks else reason)
@@ -133,7 +165,7 @@ if __name__ == "__main__":
     parser.add_argument("--mode",choices=["live","paper"],default="paper")
     args = parser.parse_args()
     store = CNResearch(BASE/"api_data/research/cn.sqlite3")
-    plan = build_execution_plan(store,args.mode)
+    plan = build_execution_plan(store,args.mode,loader=history)
     if plan["date"] and plan["equity"] is not None:
         with store.db() as db:
             db.execute("INSERT OR REPLACE INTO cn_daily_plans VALUES(?,?,?)",(args.mode,plan["date"],json.dumps(plan,ensure_ascii=False)))

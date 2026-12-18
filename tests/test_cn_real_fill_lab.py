@@ -79,7 +79,12 @@ class LedgerAPI(unittest.TestCase):
             self.assertEqual(client.post(url,json=body).status_code,401)
             headers={"x-api-token":token}
             self.assertEqual(client.post(url,json=body,headers=headers).status_code,200)
-            self.assertEqual(client.get(url+"?mode=live").json(),[])
+            self.assertEqual(client.get(url+"?mode=live",headers=headers).json(),[])
+            for endpoint in ("positions","execution-plan","trades"):
+                denied=client.get("/api/cn/"+endpoint+"?mode=live")
+                self.assertEqual(denied.status_code,401)
+                self.assertEqual(denied.headers["cache-control"],"no-store")
+            self.assertEqual(client.get(url).headers["cache-control"],"no-store")
             row=client.get(url).json()[0]
             self.assertEqual(client.delete(url+"/"+str(row["id"])).status_code,401)
             self.assertEqual(client.delete(url+"/"+str(row["id"]),headers=headers).status_code,200)
@@ -101,3 +106,30 @@ class ExecutionSheet(unittest.TestCase):
             self.assertEqual(plan["positions"][0]["warning"],"OVERWEIGHT")
             self.assertEqual(plan["exposure_limit"],0)
             self.assertEqual(plan["equity"],13751.15)
+
+
+class AuditRegression(unittest.TestCase):
+    def test_theoretical_gap_and_auction(self):
+        account=RetailAccount(RetailAccountProfile(min_commission=0,commission_rate=0,
+            stamp_duty_sell=0,slippage_bps=0),frictionless=True)
+        bar=dict(open=10.,close=10.,high=10.,low=10.,prev_close=10.,turnover_pct=None)
+        band=dict(kind="auction_band",min_open_pct=1.5,max_open_pct=6)
+        self.assertEqual(account.buy("600000","01",bar,band),"UNFILLED_OUT_OF_BAND")
+        account.buy("600000","01",bar,dict(kind="intraday_pullback",target_price=10))
+        shares=account.positions["600000"]["shares"]
+        account.exit_on_bar("600000","02",dict(bar,open=9.,high=9.,low=9.))
+        self.assertEqual(account.results,[-shares])
+
+    def test_peak_and_inactive_trail(self):
+        p=dict(cost_price=10,shares=100,entry_date="01",code="600000")
+        day=dict(date="01",close=10.,high=11.5,low=9.9,prev_close=10)
+        self.assertIsNone(risk(p,[day],13751)["trail_or_breakeven_price"])
+        self.assertEqual(risk(p,[day,dict(day,date="02")],13751)["trail_or_breakeven_price"],10.93)
+        self.assertEqual(risk(p,[day],13751)["hard_stop_price"],9.5)
+
+    def test_board_rules(self):
+        self.assertEqual(price_limits("689001",10,True),(8,12))
+        self.assertEqual(price_limits("920001",10,True),(7,13))
+        account=RetailAccount()
+        bar=dict(open=10.9,high=11,low=10.8,close=11,prev_close=10,turnover_pct=None)
+        self.assertEqual(account.buy("600000","01",bar,dict(kind="turnover_board")),"UNFILLED_FAST_BOARD")
