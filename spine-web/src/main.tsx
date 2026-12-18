@@ -14,11 +14,13 @@ import { DecisionPlaybook } from './components/DecisionPlaybook';
 import { LegacyResearch } from './components/LegacyResearch';
 import './style.css';
 
+import { ExecutionPlan } from './components/ExecutionPlan';
 function App() {
   const { date, setDate, data, dates, status, refresh } = useCockpit();
   const [selected, setSelected] = useState('');
   const [token, setToken] = useState<string | null>(null);
   const [modal, setModal] = useState<Annotation>();
+  const [execution,setExecution]=useState(false);
   const unlocked = token !== null;
   const theme = data?.sector_details[selected] ? selected : data?.sectors_overview[0]?.theme || '';
   function selectDate(next: string) {
@@ -28,7 +30,9 @@ function App() {
   return <main id="cn-cockpit">
     <HeaderBar date={date} dates={dates} status={status} unlocked={unlocked} selectDate={selectDate}
       retry={() => void refresh()} changeAuth={() => unlocked ? setToken(null) : setModal({ kind: 'auth' })} />
-    {data && <div className="cockpit-content">
+    <nav className="view-switch"><button aria-pressed={!execution} onClick={()=>setExecution(false)}>周期驾驶舱</button><button aria-pressed={execution} onClick={()=>setExecution(true)}>执行单 &amp; 持仓风控</button></nav>
+    {execution && <ExecutionPlan date={date} token={token}/>}
+    {!execution && data && <div className="cockpit-content">
       <EnvironmentBanner data={data.environment} />
       <CyclePanorama data={data.month_panorama} selected={data.date} selectDate={selectDate}
         editCycle={unlocked ? cycle => setModal({ kind: 'cycle', cycle }) : undefined} />
@@ -45,7 +49,7 @@ function App() {
           return refresh('已保存');
         }} />
     </div>}
-    <LegacyResearch />
+    {!execution && <LegacyResearch />}
     {modal && <AnnotationModals modal={modal} token={token} unlock={setToken}
       close={() => setModal(undefined)} saved={async () => { await refresh('已保存'); }} />}
   </main>;

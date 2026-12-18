@@ -115,13 +115,15 @@ class RetailAccount:
                 continue
             bar = bars[code]
             pos["mark"] = bar["close"]
-            if bar["close"] >= pos["price"] * 1.05:
+            # A buy-day high can precede an intraday fill. Use that day's close.
+            peak = bar["close"] if bar.get("date",pos["day"]) == pos["day"] else bar["high"]
+            if peak >= pos["price"] * 1.05:
                 size = pos["shares"]
                 exit_fee = self.profile.fee(pos["cost"] * 1.01, sell=True)
                 floor = (pos["cost"] + exit_fee) / size / (1 - self.profile.slippage_bps / 10000)
                 pos["stop"] = max(pos["stop"], cents(max(pos["price"] * 1.006, floor) + .005))
-            if bar["close"] >= pos["price"] * 1.10:
-                pos["stop"] = max(pos["stop"], cents(bar["close"] * .95))
+            if peak >= pos["price"] * 1.10:
+                pos["stop"] = max(pos["stop"], cents(peak * .95))
         equity = self.equity()
         self.equity_history.append(equity)
         if self.cooldown:

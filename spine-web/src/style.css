@@ -200,3 +200,10 @@ dialog input[type=checkbox] { margin-inline-end: 8px; }
   .cockpit-actions { justify-content: flex-start; }
   .cockpit-status { flex-basis: 100%; }
 }
+.view-switch,.execution-sheet{max-width:1440px;margin:auto;padding:12px 16px}
+.view-switch{display:flex;gap:8px}.view-switch [aria-pressed=true]{border-color:#619d89}
+.execution-sheet header,.execution-sheet form{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.execution-sheet section{border-top:1px solid #67807766;margin-top:24px;padding:12px 0}
+.strategy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}
+.strategy-grid>div{border:1px solid #67807766;padding:16px;border-radius:8px}
+.execution-sheet input{display:block;max-width:100%}

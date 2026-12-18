@@ -109,4 +109,6 @@ def research_router(research, token_provider=lambda: "", *, local_write=False):
     async def journal(request:Request,body:dict):
         return await save(request,'journal',body)
 
+    from cn_execution_routes import execution_router
+    router.include_router(execution_router(research, token_provider))
     return router
