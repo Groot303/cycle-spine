@@ -83,12 +83,12 @@ def metrics(history,results,cash=None):
                 max_drawdown=dd,trades=len(results),payoff=mean(wins)/mean(losses) if wins and losses else None)
 
 
-def simulate(data,period,families,mode,adaptive=False):
+def simulate(data,period,families,mode,adaptive=False,sleeve=False):
     days,rows,orders,lights = data
     delisted=json.loads((CACHE/"delist-dates.json").read_text())
     if any("." not in key for key in delisted):
         raise ValueError("Rebuild delist-dates.json with qualified stock keys")
-    profile = RetailAccountProfile(min_commission=5 if mode=="retail" else 0,
+    profile = RetailAccountProfile(initial_capital=13751.15*(.2 if sleeve else 1),max_positions=1 if sleeve else 2,max_single_weight=1 if sleeve else .45,min_commission=5 if mode=="retail" else 0,
         slippage_bps=0 if mode=="theory" else 25,commission_rate=0 if mode=="theory" else .00025,
         stamp_duty_sell=0 if mode=="theory" else .0005)
     account = RetailAccount(profile,frictionless=mode=="theory")
@@ -159,27 +159,46 @@ def simulate(data,period,families,mode,adaptive=False):
         account.close_session({})
         cash.append(account.cash)
         marks.append([day,round(account.equity(),2)])
+    if sleeve:
+        return account.equity_history, cash, account.results, account.fees, marks
     return dict(**metrics(account.equity_history,account.results,cash),fees=round(account.fees,2),curve=marks)
+
+
+def confirmed_delist(last_bar, delist_day, end):
+    return last_bar < delist_day <= end
+
+
+def repair_cached_delists(datasets):
+    path=CACHE/"delist-dates.json"
+    raw=json.loads(path.read_text())
+    latest={}
+    coverage={}
+    for days,rows,_,_ in datasets:
+        for day in days:
+            for code in rows[day]:
+                coverage[code]=max(coverage.get(code,""),days[-1])
+                latest[code]=max(latest.get(code,""),day)
+    cleaned={}
+    for original,day in raw.items():
+        code=original.split(".")[-1]
+        key=("sh." if code.startswith("6") else "sz.")+code
+        if "." in original and original!=key:
+            continue
+        if code in latest and confirmed_delist(latest[code],day,coverage[code]):
+            cleaned[key]=day
+    path.write_text(json.dumps(cleaned))
 
 
 def main():
     data=dataset(2023,HOLDOUT[1])
-    for year in (2024,2025):
-        next_data=dataset(year,HOLDOUT[1])
-        for i,day in enumerate(data[0]):
-            if i+1 < len(data[0]) and data[0][i+1].startswith(str(year+1)):
-                data[2][day]=next_data[2][day]
-                data[3][day]=next_data[3].get(day,"red")
-            if day>=next_data[0][0]:
-                data[1][day].update(next_data[1][day])
-
+    independent=dataset(2022,"2023-12-29")
+    repair_cached_delists([independent,data])
     strategies={}
     selected=[]
     for f in FAMILIES:
         result=simulate(data,IS,[f],"retail")
         if result["total_return"]>0 and result["trades"]>=12 and (result["payoff"] or 0)>=1.5 and result["max_drawdown"]<=.12:
             selected.append(f)
-    independent=dataset(2022,"2023-12-29")
     for f in (*FAMILIES,PORT):
         fs=selected if f==PORT else [f]
         out={}
@@ -192,7 +211,7 @@ def main():
     report=dict(source="BaoStock",universe="300 stocks ranked by prior December mean traded amount, last close <=45, at least 15 active days",selected=selected,strategies=strategies,
         limitations=["Ex-date holdings use total-return-equivalent shares. Daily bars approximate auction and queue fills.","Annual segments restart at initial capital.","Historical holdout informed by v1. ACTIVE_VERIFIED requires prospective validation."])
     report.update(profile=asdict(RetailAccountProfile()),windows={"IS":IS,"Holdout · V1-Informed":HOLDOUT},
-                  pools={str(y):json.loads((CACHE/f"pool-{y}.json").read_text()) for y in (2022,2023,2024,2025)},
+                  pools={str(y):json.loads((CACHE/f"pool-{y}.json").read_text()) for y in (2022,2023)},
                   price_source="BaoStock daily flag 3 OHLC/preclose for fills, flag 2 close for relative signals",
                   ranking="IS positive return, >=12 closes, payoff >=1.5, max drawdown <=12%; ranked orders limited to free slots before next session")
     summary={}
@@ -210,9 +229,13 @@ def main():
     baseline=Path("docs/cn-backtest-baseline.json")
     existing=json.loads(baseline.read_text())
     existing["walkforward"]=dict(as_of=HOLDOUT[1],summary=summary,candidates=candidates)
+    existing["caveats"]["v2_universe"]="2024-2026 沿用 2023 年末事前 300 股池"
+    report["limitations"].append(existing["caveats"]["v2_universe"])
     baseline.write_text(json.dumps(existing,ensure_ascii=False,indent=2)+"\n")
     Path("docs/cn-backtest-v2-walkforward.json").write_text(json.dumps(report,ensure_ascii=False,separators=(",",":"),allow_nan=False)+"\n")
 
 
 if __name__=="__main__":
     main()
+    from cn_etf_rotation import publish
+    publish()

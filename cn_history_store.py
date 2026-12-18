@@ -81,7 +81,7 @@ def prepare():
     basic=rows(bs.query_stock_basic())
     (CACHE/"delist-dates.json").write_text(json.dumps(delist_dates(basic)))
     with ProcessPoolExecutor(8,initializer=connect) as pool:
-        for year,end in [(2022,"2023-12-29"),(2023,"2026-12-17"),(2024,"2026-12-17"),(2025,"2026-12-17")]:
+        for year,end in [(2022,"2023-12-29"),(2023,"2026-12-17")]:
             codes = select_pool(year,pool)
             start = f"{year}-10-01"
             for fields,flag in [(FIELDS,"3"),("date,close","2")]:

@@ -48,3 +48,8 @@ class WalkforwardTests(unittest.TestCase):
         self.assertEqual(result["fees"],10)
         self.assertEqual(result["trades"],1)
         self.assertGreater(result["with_cash_repo"],result["total_return"])
+
+    def test_active_stock_survives_legacy_delist_collision(self):
+        from cn_walkforward_lab import confirmed_delist
+        self.assertFalse(confirmed_delist("2026-12-17","2024-05-01","2026-12-17"))
+        self.assertFalse(confirmed_delist("2023-12-29","2025-05-01","2023-12-29"))
