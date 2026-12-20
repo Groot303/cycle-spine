@@ -19,10 +19,13 @@ BASE = Path(__file__).resolve().parent
 def lab():
     v3_path = BASE / "docs/cn-backtest-v3-fullmarket.json"
     v3_data = json.loads(v3_path.read_text(encoding="utf-8")) if v3_path.is_file() else None
+    v4_path = BASE / "docs/cn-backtest-v4-capital.json"
+    v4_data = json.loads(v4_path.read_text(encoding="utf-8")) if v4_path.is_file() else None
     return dict(
         profile=asdict(RetailAccountProfile()),
         baseline=json.loads((BASE / "docs/cn-backtest-baseline.json").read_text(encoding="utf-8")),
         v3_fullmarket=v3_data,
+        v4_capital=v4_data,
     )
 
 
