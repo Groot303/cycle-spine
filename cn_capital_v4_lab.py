@@ -74,10 +74,10 @@ STRATEGY_LABELS = {
 
 STRATEGY_DESCRIPTIONS = {
     S_INST_CATALYST: "T-1 官方龙虎榜机构席位净买入≥2,000万（且总榜净买>0、排除热股前5连霸拥挤区）+ 具备板块/催化共振或≥5,000万机构重仓，非极端退潮日 T 日开盘 -2%~+5% 温和承接介入；-6%硬止损/+8%保本/10日线波段跟踪。",
-    S_HOT_AUCTION: "T-1 龙虎榜真实游资（剔除纯拉萨散户席位）净买>0（机构+游资双榜共振加权），避开热股榜前5拥挤兑现区；次日 T 09:25 获官方竞价机会池正向确认且开盘 +1.5%~+6.0%（拒收一字/秒板），-5%硬止损/+6%保本/短线走弱退出。",
+    S_HOT_AUCTION: "T-1 龙虎榜真实游资（严格剔除同花顺「T王」等东财拉萨散户席位，优先1日榜）净买>0（机构+游资双榜共振加权），避开热股榜前5拥挤兑现区；次日 T 09:25 获官方竞价机会池正向确认且开盘 +1.5%~+6.0%（拒收一字/秒板），-5%硬止损/+6%保本/短线走弱与红灯退出。",
     S_CATALYST_LEADER: "基于 T-1 官方 A 股正向异动归因关键词，识别当日同关键词共振 ≥4 只 A 股的政策/硬产业主线（剔除单票小作文与通用涨跌幅套话），筛成交≥2亿、站上20日线、未霸榜热股前5的核心票，T 日 +1.0%~+6.0% 转强介入（09:25 竞价/龙虎榜确认加权）。",
     S_AUCTION_ANTI_CROWD: "直接检验 T 日 09:25 官方集合竞价正向抢筹机会池：叠加 T-1 官方封板率≥60% 情绪门控 + 排除热股前5拥挤与前10连霸 + 成交≥2亿 + 开盘 +1.0%~+6.0%（严拒一字/高开秒板），验证普通散户真实可买性。",
-    S_DUAL_V4: "单账户 ¥13,751.15 统一实盘模拟（2025-12-18~2026-12-17）：平时 100% 运行 ETF 双舱慢趋势；当且仅当前半段 IS 选定的最优 V4 资金行为策略在 T 日 09:25 触发可执行买点（开盘<涨停*96%），卖出进攻舱 ETF（保留防守舱）切换≤45%仓位狙击，退出后次日归位 ETF。",
+    S_DUAL_V4: "单账户 ¥13,751.15 统一实盘模拟（2025-12-18~2026-12-17）：平时 100% 运行 ETF 双舱慢趋势；仅当 T-1 全市场情绪绿灯、未处3日回撤冷静期，且前半段 IS 选定的最优 V4 资金行为策略在 T 日 09:25 触发可执行买点（开盘<涨停*96%）时，卖出进攻舱 ETF（保留防守舱）切换≤45%仓位（连亏≥2笔减半）狙击，退出后次日归位 ETF。",
 }
 
 BULLISH_ANOMALY_TAGS = frozenset({"LIMIT_UP", "SHARP_RISE"})
@@ -128,11 +128,23 @@ GENERIC_CATALYST_KEYWORDS = frozenset({
 })
 
 
+RETAIL_LHASA_SEAT_ALIASES = frozenset({
+    "t王",
+    "拉萨天团",
+    "拉萨军团",
+    "东方财富拉萨",
+    "东财拉萨",
+})
+
+
 def is_retail_lhasa_seat(seat_name: str | None) -> bool:
-    """Return True for pure retail Lhasa / Eastmoney retail seats."""
+    """Return True for pure retail Lhasa / Eastmoney retail seats (including Hithink alias 'T王')."""
     name = (seat_name or "").strip()
     if not name:
         return False
+    low = name.lower()
+    if low in RETAIL_LHASA_SEAT_ALIASES:
+        return True
     return ("拉萨" in name) or ("散户" in name)
 
 
@@ -735,6 +747,8 @@ def simulate_v4_dual_track(
     idle_cash: list[float] = []
     closed_pnls: list[float] = []
     fees = 0.0
+    cooldown = 0
+    consec_losses = 0
     sniper_trades = 0
     etf_trades = 0
     unfilled_queue = 0
@@ -823,7 +837,8 @@ def simulate_v4_dual_track(
                 full_etf_desired = (full_etf_desired[0], etf_slow.BOND)
 
         sniper_candidate = None
-        if stock_pos is None:
+        prior_light = (sentiment_by_day.get(prior_day) or {}).get("light") if prior_day else None
+        if stock_pos is None and cooldown == 0 and prior_light == "green" and prior_day:
             for sig in signals_by_exec_day.get(day, []):
                 code = sig["thscode"]
                 if code not in today_stk or code not in prior_stk:
@@ -856,7 +871,8 @@ def simulate_v4_dual_track(
                 rebalance_etfs(day, target_etf)
             code, bar, fill_px = sniper_candidate
             acct_eq = mark_equity(day, use_open=True)
-            budget = min(cash, acct_eq * 0.45)
+            loss_factor = 0.5 if consec_losses >= 2 else 1.0
+            budget = min(cash, acct_eq * stock_profile.max_single_weight * loss_factor)
             shares = int(budget / fill_px / stock_profile.lot_size) * stock_profile.lot_size
             while shares > 0 and (shares * fill_px + stock_profile.fee(shares * fill_px) > budget + 1e-6):
                 shares -= stock_profile.lot_size
@@ -907,10 +923,12 @@ def simulate_v4_dual_track(
                     cash = round_cents(cash + proceeds - fee)
                     fees += fee
                     closed_pnls.append(pnl)
+                    consec_losses = consec_losses + 1 if pnl < 0 else 0
                     sniper_trades += 1
                     stock_pos = None
                     need_attack_redeploy = True
 
+        day_light = (sentiment_by_day.get(day) or {}).get("light", "yellow")
         if stock_pos and stock_pos["code"] in today_stk:
             bar = today_stk[stock_pos["code"]]
             stock_pos["mark"] = bar["c"]
@@ -928,10 +946,20 @@ def simulate_v4_dual_track(
                 stock_pos["exit_pending"] = True
             elif rp["time_stop_age"] is not None and stock_pos["age"] >= rp["time_stop_age"] and bar["c"] < stock_pos["entry_price"] * 1.02:
                 stock_pos["exit_pending"] = True
+            elif sniper_strategy == S_HOT_AUCTION and stock_pos["age"] >= 2 and day_light == "red" and bar["c"] <= stock_pos["entry_price"] * 1.01:
+                stock_pos["exit_pending"] = True
 
         eq = mark_equity(day, use_open=False)
         equity_history.append(eq)
         idle_cash.append(cash)
+
+        if cooldown > 0:
+            cooldown -= 1
+        elif any(
+            eq <= max(equity_history[-win:]) * (1.0 - cut)
+            for win, cut in ((5, 0.04), (20, 0.06))
+        ):
+            cooldown = stock_profile.cooldown_days
 
     res = compute_metrics(
         equity_history,
@@ -969,6 +997,66 @@ def evaluate_v4_promotion_gate(strategy_report: dict[str, Any]) -> dict[str, Any
     }
 
 
+def _aggregate_lhb_hot_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, dict[str, Any]]]:
+    """Aggregate ``lhb_hot`` rows per ``(trade_date, thscode)`` excluding retail Lhasa seats.
+
+    Mirrors ``lhb_org`` priority: strictly prefers ``range_days == 1`` over 3-day boards so
+    3-day records never overwrite 1-day net sells or inflate 1-day seat counts. Uses summed
+    non-retail ``seat_net_value`` / ``seat_net_rate`` when available so excluded ``T王`` flows
+    do not contaminate genuine hot-money net buying.
+    """
+    grouped: dict[tuple[str, str], dict[int, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        if is_retail_lhasa_seat(r.get("seat_name")):
+            continue
+        day = str(r.get("trade_date") or "")
+        code = str(r.get("thscode") or "")
+        if not day or not code:
+            continue
+        rd = int(r.get("range_days") or 1)
+        grouped[(day, code)][rd].append(r)
+
+    lhb_hot_by_day: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
+    for (day, code), by_rd in grouped.items():
+        chosen_rd = 1 if 1 in by_rd else min(by_rd.keys())
+        bucket = by_rd[chosen_rd]
+        seat_names: set[str] = set()
+        seat_net_vals: list[float] = []
+        seat_net_rates: list[float] = []
+        concepts: list[str] = []
+        for r in bucket:
+            sname = str(r.get("seat_name") or "").strip()
+            if sname:
+                seat_names.add(sname)
+            if r.get("seat_net_value") is not None:
+                seat_net_vals.append(float(r["seat_net_value"]))
+            if r.get("seat_net_rate") is not None:
+                seat_net_rates.append(float(r["seat_net_rate"]))
+            if not concepts:
+                raw_c = r.get("concepts")
+                if isinstance(raw_c, list):
+                    concepts = raw_c
+                else:
+                    try:
+                        concepts = json.loads(r.get("concepts_json") or "[]")
+                    except Exception:
+                        concepts = []
+        first = bucket[0]
+        hm_net = sum(seat_net_vals) if seat_net_vals else float(first.get("hot_money_net_value") or 0.0)
+        hm_rate = sum(seat_net_rates) if seat_net_rates else float(first.get("hot_money_net_rate") or 0.0)
+        lhb_hot_by_day[day][code] = {
+            "thscode": code,
+            "range_days": chosen_rd,
+            "net_value": float(first.get("net_value") or 0.0),
+            "hot_money_net_value": hm_net,
+            "hot_money_net_rate": hm_rate,
+            "seat_names": seat_names,
+            "seat_count": len(seat_names),
+            "concepts": concepts,
+        }
+    return lhb_hot_by_day
+
+
 def _load_v4_sqlite_tables(
     db_path: Path,
 ) -> tuple[
@@ -1002,34 +1090,8 @@ def _load_v4_sqlite_tables(
             ):
                 lhb_org_by_day[r["trade_date"]][r["thscode"]] = d
 
-        # Aggregate lhb_hot per (trade_date, thscode), excluding pure retail Lhasa seats.
-        lhb_hot_by_day: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
-        for r in con.execute("SELECT * FROM lhb_hot ORDER BY trade_date, range_days ASC"):
-            if is_retail_lhasa_seat(r["seat_name"]):
-                continue
-            day = r["trade_date"]
-            code = r["thscode"]
-            cur = lhb_hot_by_day[day].get(code)
-            if cur is None:
-                try:
-                    concepts = json.loads(r["concepts_json"] or "[]")
-                except Exception:
-                    concepts = []
-                lhb_hot_by_day[day][code] = {
-                    "thscode": code,
-                    "net_value": float(r["net_value"] or 0.0),
-                    "hot_money_net_value": float(r["hot_money_net_value"] or 0.0),
-                    "hot_money_net_rate": float(r["hot_money_net_rate"] or 0.0),
-                    "seat_names": {r["seat_name"]},
-                    "seat_count": 1,
-                    "concepts": concepts,
-                }
-            else:
-                cur["seat_names"].add(r["seat_name"])
-                cur["seat_count"] = len(cur["seat_names"])
-                cur["hot_money_net_value"] = max(cur["hot_money_net_value"], float(r["hot_money_net_value"] or 0.0))
-                cur["hot_money_net_rate"] = max(cur["hot_money_net_rate"], float(r["hot_money_net_rate"] or 0.0))
-                cur["net_value"] = max(cur["net_value"], float(r["net_value"] or 0.0))
+        hot_rows = [dict(r) for r in con.execute("SELECT * FROM lhb_hot ORDER BY trade_date, range_days ASC")]
+        lhb_hot_by_day = _aggregate_lhb_hot_rows(hot_rows)
 
         hot_by_day: dict[str, dict[str, int]] = defaultdict(dict)
         for r in con.execute("SELECT trade_date, rank, thscode FROM hot_stocks"):
@@ -1403,9 +1465,11 @@ def run_v4_research(
         },
         "caveats": {
             "api_lookback_window": "同花顺官方历史龙虎榜/热股榜/涨停统计/竞价机会接口严格限定滚动近 1 自然年（截至 2026-12-20 最早覆盖至 2025-12-22）；2025-12-18 与 2025-12-19 两日接口返回超出 1 年窗口，策略在该两日自然空仓，不向后回填也不偷看未来。",
+            "hot_stocks_upstream_gap": "历史热股榜在 2026-07-17 上游接口返回 5003 Data source unavailable，实际覆盖 239/240 个交易日（缺失当日拥挤度过滤退化为空集，不做向前/向后插值）。",
+            "retail_lhasa_seat_filter": "同花顺游资龙虎榜（hot_money）将东财拉萨散户席位命名为「T王」（占原始记录 6,430/14,811 = 43.4%）；聚合阶段已显式剔除「T王」及拉萨/散户别名，并优先采用 range_days=1 日榜汇总真实非拉萨游资席位净买额。",
             "point_in_time_causality": "严格零未来函数：T 日开盘决策仅可使用 T-1 盘后已披露的龙虎榜、热股榜、涨停统计与异动归因，以及 T 日 09:25:59 前形成的集合竞价机会；绝不读取 T 日收盘后的龙虎榜/热股/异动信息。",
             "auction_page_coverage": "官方集合竞价机会按日拉取默认排序前 2 页（每页 20 条，共最多 40 条高优机会）并剔除 ST 与看空砸盘信号，代表盘前核心抢筹机会而非全市场 5,000+ 股完整逐笔竞价委托簿。",
-            "execution_assumptions": "沿用严苛 1.37 万普通散户撮合裁判：100 股整数倍、最多 2 只、单票 ≤45%、股价 ≤45 元、最低 5 元佣金+万2.5+卖出千0.5印花税+双边 25 bps 滑点；严拒一字板与高开秒板（UNFILLED_ONE_WORD/FAST_BOARD）、严格 T+1 锁仓、一字跌停顺延卖出、盘中先止损后止盈（最悲观顺序）。",
+            "execution_assumptions": "沿用严苛 1.37 万普通散户撮合裁判：100 股整数倍、最多 2 只、单票 ≤45%、股价 ≤45 元、最低 5 元佣金+万2.5+卖出千0.5印花税+双边 25 bps 滑点；严拒一字板与高开秒板（UNFILLED_ONE_WORD/FAST_BOARD）、严格 T+1 锁仓、一字跌停顺延卖出、盘中先止损后止盈（最悲观顺序）；双轨组合统一接入全市场情绪绿灯门控、3 日回撤冷静期与连亏≥2笔 0.5× 减半风控。",
             "sample_length_warning": "近 1 年样本（约 240 个交易日，半年度留出约 117 个交易日）仍属单一年度行情周期（2026 震荡分化市），统计检验力有限，即便有策略达标也仅可进模拟盘（paper）长期前瞻观察，绝不可直接用于实盘重仓。",
         },
         "capital_environment_summary": env_summary,

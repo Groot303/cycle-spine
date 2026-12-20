@@ -15,6 +15,7 @@ import cn_capital_v4_lab as v4lab
 import cn_capital_v4_store as v4store
 import cn_etf_slow_trend as etf_slow
 import cn_execution_plan as exec_plan
+from cn_research import CNResearch
 
 
 class _FakeHTTPResponse:
@@ -193,10 +194,38 @@ class V4CausalityAndSignalTests(unittest.TestCase):
         self.assertEqual(stock_best["600101.SH"][1], "商业航天")
 
     def test_retail_lhasa_filter_and_crowding_contrarian_filter(self):
+        self.assertTrue(v4lab.is_retail_lhasa_seat("T王"))
+        self.assertTrue(v4lab.is_retail_lhasa_seat("t王"))
+        self.assertTrue(v4lab.is_retail_lhasa_seat("拉萨天团"))
         self.assertTrue(v4lab.is_retail_lhasa_seat("东方财富证券股份有限公司拉萨团结路第一证券营业部"))
         self.assertTrue(v4lab.is_retail_lhasa_seat("拉萨东环路"))
         self.assertFalse(v4lab.is_retail_lhasa_seat("深南东路"))
         self.assertFalse(v4lab.is_retail_lhasa_seat("章盟主"))
+        self.assertFalse(v4lab.is_retail_lhasa_seat("越王大道"))
+
+        # Verify _aggregate_lhb_hot_rows excludes T王 and strictly prefers range_days=1 over range_days=3!
+        raw_hot_rows = [
+            # Stock A: only T王 bought on 1-day board -> must be completely excluded!
+            {"trade_date": "2026-06-09", "thscode": "600111.SH", "seat_name": "T王", "range_days": 1, "net_value": 5e7, "hot_money_net_value": 5e7, "hot_money_net_rate": 0.05, "seat_net_value": 5e7, "seat_net_rate": 0.05},
+            # Stock B: 1-day board has real seat selling (-1e7) + T王 buying (+9e7); 3-day board has 2 real seats buying (+6e7).
+            # Aggregation MUST pick range_days=1 ONLY, drop T王, and yield seat_count=1 & hot_money_net_value=-1e7!
+            {"trade_date": "2026-06-09", "thscode": "600222.SH", "seat_name": "T王", "range_days": 1, "net_value": 2e7, "hot_money_net_value": 8e7, "hot_money_net_rate": 0.08, "seat_net_value": 9e7, "seat_net_rate": 0.09},
+            {"trade_date": "2026-06-09", "thscode": "600222.SH", "seat_name": "章盟主", "range_days": 1, "net_value": 2e7, "hot_money_net_value": 8e7, "hot_money_net_rate": 0.08, "seat_net_value": -1e7, "seat_net_rate": -0.01},
+            {"trade_date": "2026-06-09", "thscode": "600222.SH", "seat_name": "深南东路", "range_days": 3, "net_value": 6e7, "hot_money_net_value": 6e7, "hot_money_net_rate": 0.06, "seat_net_value": 3e7, "seat_net_rate": 0.03},
+            {"trade_date": "2026-06-09", "thscode": "600222.SH", "seat_name": "成都系", "range_days": 3, "net_value": 6e7, "hot_money_net_value": 6e7, "hot_money_net_rate": 0.06, "seat_net_value": 3e7, "seat_net_rate": 0.03},
+            # Stock C: only 3-day board exists with 2 real seats -> falls back to range_days=3 and sums both seats.
+            {"trade_date": "2026-06-09", "thscode": "600333.SH", "seat_name": "章盟主", "range_days": 3, "net_value": 4e7, "hot_money_net_value": 4e7, "hot_money_net_rate": 0.04, "seat_net_value": 2.5e7, "seat_net_rate": 0.025},
+            {"trade_date": "2026-06-09", "thscode": "600333.SH", "seat_name": "方新侠", "range_days": 3, "net_value": 4e7, "hot_money_net_value": 4e7, "hot_money_net_rate": 0.04, "seat_net_value": 1.5e7, "seat_net_rate": 0.015},
+        ]
+        agg = v4lab._aggregate_lhb_hot_rows(raw_hot_rows)["2026-06-09"]
+        self.assertNotIn("600111.SH", agg)
+        self.assertEqual(agg["600222.SH"]["range_days"], 1)
+        self.assertEqual(agg["600222.SH"]["seat_count"], 1)
+        self.assertEqual(agg["600222.SH"]["seat_names"], {"章盟主"})
+        self.assertAlmostEqual(agg["600222.SH"]["hot_money_net_value"], -1e7)
+        self.assertEqual(agg["600333.SH"]["range_days"], 3)
+        self.assertEqual(agg["600333.SH"]["seat_count"], 2)
+        self.assertAlmostEqual(agg["600333.SH"]["hot_money_net_value"], 4e7)
 
         prior_bars = {
             "600001.SH": dict(c=20.0, turnover=5e8, age=100, idx=1.2, ma20=1.0),
@@ -292,10 +321,13 @@ class V4SimulationAndGateTests(unittest.TestCase):
                 frames[c][d] = {"": (px, px), "qfq": (px, px)}
 
         period = (days[60], days[-1])
+        green_sent = {d: {"light": "green"} for d in days}
+        yellow_sent = {d: {"light": "yellow"} for d in days}
+
         for mode in ("retail", "no_minimum", "theory"):
             etf_only = v4lab.simulate_etf_only(days, frames, period, mode)
             dual_zero = v4lab.simulate_v4_dual_track(
-                days, frames, {}, {}, {}, period, v4lab.S_INST_CATALYST, mode
+                days, frames, {}, {}, green_sent, period, v4lab.S_INST_CATALYST, mode
             )
             for key in ("total_return", "annualized", "with_cash_repo", "max_drawdown", "sharpe", "trades", "fees"):
                 self.assertEqual(dual_zero[key], etf_only[key], f"Mismatch for {mode}.{key}")
@@ -309,12 +341,36 @@ class V4SimulationAndGateTests(unittest.TestCase):
         stock_sigs = {
             days[62]: [{"thscode": "600001.SH", "score": 99.0, "kind": "auction_band", "min_open_pct": -2.0, "max_open_pct": 5.0}]
         }
+        # Yellow prior sentiment MUST block sniper entry and match ETF_ONLY!
+        dual_yellow = v4lab.simulate_v4_dual_track(
+            days, frames, stock_bars, stock_sigs, yellow_sent, period, v4lab.S_INST_CATALYST, "retail"
+        )
+        self.assertEqual(dual_yellow["sniper_trades"], 0)
+        self.assertEqual(dual_yellow["total_return"], v4lab.simulate_etf_only(days, frames, period, "retail")["total_return"])
+
+        # Green prior sentiment permits sniper entry, stops out on i=63, and redeploys attack ETF on i=64.
         dual = v4lab.simulate_v4_dual_track(
-            days, frames, stock_bars, stock_sigs, {}, period, v4lab.S_INST_CATALYST, "retail"
+            days, frames, stock_bars, stock_sigs, green_sent, period, v4lab.S_INST_CATALYST, "retail"
         )
         self.assertEqual(dual["sniper_trades"], 1)
         self.assertEqual(dual["etf_trades"], 1)
         self.assertLess(dual["avg_idle_cash_pct"], 0.15)
+
+        # S_HOT_AUCTION red-light exit in dual-track: enter on i=62 (age 1), red close at entry*1.005 on i=63 (age 2) -> exits open on i=64.
+        hot_bars = {
+            days[61]: {"600002.SH": dict(o=10.0, h=10.2, l=9.9, c=10.0, prev_close=10.0, div_cash=0, bonus=0, rights=0, ref_exact=10.0, up=11.0, dn=9.0, idx=1.0, ma10=0.95, ma20=0.95)},
+            days[62]: {"600002.SH": dict(o=10.2, h=10.3, l=10.1, c=10.2, prev_close=10.0, div_cash=0, bonus=0, rights=0, ref_exact=10.0, up=11.0, dn=9.0, idx=1.02, ma10=0.96, ma20=0.96)},
+            days[63]: {"600002.SH": dict(o=10.25, h=10.3, l=10.15, c=10.2, prev_close=10.2, div_cash=0, bonus=0, rights=0, ref_exact=10.2, up=11.22, dn=9.18, idx=1.02, ma10=0.97, ma20=0.97)},
+            days[64]: {"600002.SH": dict(o=10.1, h=10.2, l=10.0, c=10.1, prev_close=10.2, div_cash=0, bonus=0, rights=0, ref_exact=10.2, up=11.22, dn=9.18, idx=1.01, ma10=0.98, ma20=0.98)},
+        }
+        hot_sigs = {
+            days[62]: [{"thscode": "600002.SH", "score": 99.0, "kind": "auction_band", "min_open_pct": 1.5, "max_open_pct": 6.0}]
+        }
+        red_on_63 = {d: {"light": "red" if d == days[63] else "green"} for d in days}
+        dual_hot = v4lab.simulate_v4_dual_track(
+            days, frames, hot_bars, hot_sigs, red_on_63, period, v4lab.S_HOT_AUCTION, "retail"
+        )
+        self.assertEqual(dual_hot["sniper_trades"], 1)
 
     def test_promotion_gate_strict_thresholds(self):
         passing = {
@@ -349,10 +405,37 @@ class V4SimulationAndGateTests(unittest.TestCase):
         if payload["v4_capital"] is not None:
             v4 = payload["v4_capital"]
             self.assertEqual(v4["schema_version"], 4)
+            self.assertIn("hot_stocks_upstream_gap", v4["caveats"])
             for s in v4lab.V4_STRATEGIES:
                 self.assertIn(s, v4["strategies"])
                 self.assertFalse(v4["strategies"][s]["promotion_gate"]["live_eligible"])
             self.assertIn(v4lab.S_DUAL_V4, v4["dual_track"]["tracks"])
+
+    def test_execution_plan_never_dispatches_research_only_v4_in_live_or_paper(self):
+        v4_report = exec_plan.lab().get("v4_capital")
+        self.assertIsNotNone(v4_report)
+        for s in v4lab.V4_STRATEGIES:
+            self.assertEqual(v4_report["strategies"][s]["rating"], "RESEARCH_ONLY")
+        self.assertEqual(v4_report.get("paper_candidates"), [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = CNResearch(Path(tmp) / "cn.sqlite3")
+            env = dict(date="2026-12-17", environment=dict(traffic_light="green"))
+            with patch("cn_execution_plan.build_cockpit_payload", return_value=env):
+                for mode in ("paper", "live"):
+                    plan = exec_plan.build_execution_plan(
+                        store,
+                        mode=mode,
+                        date="2026-12-17",
+                        loader=lambda sym: [],
+                        monitor_provider=lambda: None,
+                        stats_provider=lambda: None,
+                    )
+                    dispatched = {c.get("strategy") for c in plan.get("candidates", [])}
+                    self.assertTrue(
+                        dispatched.isdisjoint(set(v4lab.V4_STRATEGIES)),
+                        f"RESEARCH_ONLY V4 strategy leaked into {mode} execution plan: {dispatched}",
+                    )
 
 
 if __name__ == "__main__":
